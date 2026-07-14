@@ -1,4 +1,4 @@
-"""FastAPI app. Phase 0: stub /analyze echoes a raster profile; /results serves stored JSON."""
+"""FastAPI app: POST /analyze runs ingest + capability-routed analyzers."""
 from __future__ import annotations
 
 import json
@@ -6,8 +6,12 @@ import uuid
 from pathlib import Path
 
 import rasterio
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from app import ingest, render, router
+from app.schemas import AnalyzeResponse
 
 RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
 RESULTS_DIR.mkdir(exist_ok=True)
@@ -16,15 +20,24 @@ app = FastAPI(title="Satellite Image Analysis POC")
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
 )
+app.mount("/files", StaticFiles(directory=RESULTS_DIR), name="files")
 
 
 @app.get("/")
 def root() -> dict:
-    return {"service": "satellite-analysis-poc", "phase": 0}
+    return {"service": "satellite-analysis-poc"}
 
 
-@app.post("/analyze")
-async def analyze(files: list[UploadFile] = File(...)) -> dict:
+@app.post("/analyze", response_model=AnalyzeResponse)
+async def analyze(
+    files: list[UploadFile] = File(...),
+    lens: str | None = Form(default=None),
+    band_map: str | None = Form(default=None),
+) -> AnalyzeResponse:
+    if not 1 <= len(files) <= 2:
+        raise HTTPException(status_code=422, detail="upload 1 image or a before/after pair")
+    mapping = json.loads(band_map) if band_map else None
+
     run_id = uuid.uuid4().hex[:12]
     run_dir = RESULTS_DIR / run_id
     run_dir.mkdir(parents=True)
@@ -36,27 +49,43 @@ async def analyze(files: list[UploadFile] = File(...)) -> dict:
         saved.append(dest)
 
     try:
-        with rasterio.open(saved[0]) as src:
-            profile = {
-                "band_count": src.count,
-                "dtype": src.dtypes[0],
-                "width": src.width,
-                "height": src.height,
-                "crs": str(src.crs) if src.crs else None,
-                "band_descriptions": list(src.descriptions),
-                "is_pair": len(saved) == 2,
-            }
+        stack, profile = ingest.load(saved[0], band_map=mapping)
+        if len(saved) == 2:
+            stack_b, profile_b = ingest.load(saved[1], band_map=mapping)
+            profile["is_pair"] = True
+            profile["stack_b"] = stack_b
+            profile["profile_b"] = profile_b
     except rasterio.errors.RasterioIOError as exc:
         raise HTTPException(status_code=422, detail=f"Unreadable raster: {exc}") from exc
 
-    result = {"id": run_id, "profile": profile}
-    (run_dir / "results.json").write_text(json.dumps(result, indent=2))
-    return result
+    layers: list[dict] = []
+    tc = render.true_color(stack, profile, run_dir)
+    if tc:
+        tc["analyzer"] = "true_color"
+        layers.append(tc)
+
+    more_layers, skips, findings_inputs = router.run_all(stack, profile, run_dir)
+    layers.extend(more_layers)
+
+    for layer in layers:
+        for key in ("png_path", "geotiff_path"):
+            if layer.get(key):
+                layer[key] = f"/files/{run_id}/{layer[key]}"
+
+    response = AnalyzeResponse(
+        id=run_id,
+        profile=ingest.profile_for_api(profile),
+        layers=layers,
+        skips=skips,
+        findings=[],
+    )
+    (run_dir / "results.json").write_text(response.model_dump_json(indent=2))
+    return response
 
 
-@app.get("/results/{run_id}")
-def get_results(run_id: str) -> dict:
+@app.get("/results/{run_id}", response_model=AnalyzeResponse)
+def get_results(run_id: str) -> AnalyzeResponse:
     path = RESULTS_DIR / run_id / "results.json"
     if not path.exists():
         raise HTTPException(status_code=404, detail="unknown result id")
-    return json.loads(path.read_text())
+    return AnalyzeResponse(**json.loads(path.read_text()))
