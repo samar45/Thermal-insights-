@@ -110,12 +110,33 @@ def generate(findings_inputs: dict[str, dict], profile: dict[str, Any],
             sev, ["agriculture", "environment", "security"],
             f"Between the two dates, {n['changed_pct']}% of the overlapping "
             "area changed significantly.", n))
-        if ch.get("overlap_pct", 100) < 90:
+        # only report a cluster when the change is more than pixel noise
+        if (ch.get("clusters") and ch["changed_pct"] >= 1
+                and ch["clusters"][0]["size_px"] >= 25):
+            top = ch["clusters"][0]
+            numbers = dict(top)
+            if "area_ha" in top:
+                extent = f"{top['area_ha']} ha"
+            else:
+                extent = f"{top['size_px']} px"
+            row, col = top["centroid_rowcol"]
+            findings.append(_f(
+                "notable", ["agriculture", "environment"],
+                f"The largest change cluster is a vegetation {top['direction']} "
+                f"of {extent} centred near row {row}, col {col} "
+                f"(mean ΔNDVI {top['mean_delta_ndvi']}).", numbers))
+        if ch.get("overlap_pct") is not None and ch["overlap_pct"] < 90:
             findings.append(_f(
                 "notable", ["environment"],
                 f"The two images overlap on only {ch['overlap_pct']}% of their "
                 "footprints; change statistics cover the overlap only.",
                 {"overlap_pct": ch["overlap_pct"]}))
+        if ch.get("alignment_assumed"):
+            findings.append(_f(
+                "notable", ["environment"],
+                "The image pair carries no verifiable georeference; pixel "
+                "alignment was assumed from matching dimensions and change "
+                "statistics are unverified.", {"changed_pct": ch["changed_pct"]}))
 
     return sort_findings(findings, lens)
 

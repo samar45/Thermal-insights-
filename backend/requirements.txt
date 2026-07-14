@@ -3,6 +3,7 @@ uvicorn[standard]
 rasterio
 numpy
 scikit-learn
+scipy
 matplotlib
 pillow
 pydantic

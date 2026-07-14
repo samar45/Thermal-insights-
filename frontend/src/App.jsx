@@ -37,9 +37,10 @@ export default function App() {
 
   return (
     <div className="app">
-      <h1>Satellite Image Analysis <span className="tag">POC — Phase 3</span></h1>
-      <p>Upload a GeoTIFF or an ordinary JPG/PNG (or a before/after pair). The tool inspects
-        what the file supports and runs every analysis it can.</p>
+      <h1>Satellite Image Analysis <span className="tag">POC — Phase 4</span></h1>
+      <p>Upload a GeoTIFF or an ordinary JPG/PNG. For change detection select two files —
+        <b> before first, after second</b>. The tool inspects what the files support and runs
+        every analysis they allow.</p>
       <div className="controls">
         <input type="file" multiple accept=".tif,.tiff,.jpg,.jpeg,.png"
           onChange={e => setFiles([...e.target.files])} />

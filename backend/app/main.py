@@ -87,7 +87,8 @@ async def analyze(
         skips=skips,
         findings=findings,
     )
-    (run_dir / "results.json").write_text(response.model_dump_json(indent=2))
+    (run_dir / "results.json").write_text(response.model_dump_json(indent=2),
+                                          encoding="utf-8")
     return response
 
 
@@ -96,4 +97,4 @@ def get_results(run_id: str) -> AnalyzeResponse:
     path = RESULTS_DIR / run_id / "results.json"
     if not path.exists():
         raise HTTPException(status_code=404, detail="unknown result id")
-    return AnalyzeResponse(**json.loads(path.read_text()))
+    return AnalyzeResponse(**json.loads(path.read_text(encoding="utf-8")))
