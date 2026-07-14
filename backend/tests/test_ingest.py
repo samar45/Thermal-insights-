@@ -65,6 +65,47 @@ def test_unresolved_and_manual_band_map(tmp_path: Path) -> None:
     assert profile2["unresolved"] == []
 
 
+def test_plain_rgb_png(tmp_path: Path) -> None:
+    """Ordinary photos: RGB identified from colour interpretation, no geo."""
+    from PIL import Image
+    rng = np.random.default_rng(0)
+    img = rng.integers(0, 255, (64, 64, 3), dtype=np.uint8)
+    path = tmp_path / "photo.png"
+    Image.fromarray(img, "RGB").save(path)
+
+    stack, profile = ingest.load(path)
+    assert profile["bands"] == {"red": 0, "green": 1, "blue": 2}
+    assert profile["has_geo"] is False
+    assert profile["resolution_m"] is None
+    assert profile["bounds"] is None
+    assert profile["unresolved"] == []
+    assert stack.dtype == np.float32
+
+
+def test_rgba_png_alpha_is_nodata(tmp_path: Path) -> None:
+    from PIL import Image
+    img = np.full((32, 32, 4), 200, dtype=np.uint8)
+    img[:8, :8, 3] = 0  # transparent corner
+    path = tmp_path / "photo_rgba.png"
+    Image.fromarray(img, "RGBA").save(path)
+
+    stack, profile = ingest.load(path)
+    assert {"red", "green", "blue", "alpha"} <= profile["bands"].keys()
+    assert np.isnan(stack[0, :8, :8]).all()
+    assert np.isfinite(stack[0, 16:, 16:]).all()
+
+
+def test_grayscale_jpg(tmp_path: Path) -> None:
+    from PIL import Image
+    img = np.tile(np.linspace(0, 255, 48, dtype=np.uint8), (48, 1))
+    path = tmp_path / "photo_gray.jpg"
+    Image.fromarray(img, "L").save(path)
+
+    _, profile = ingest.load(path)
+    assert profile["bands"] == {"gray": 0}
+    assert profile["has_geo"] is False
+
+
 def test_profile_for_api_is_json_safe(s2_agri: Path) -> None:
     import json
     _, profile = ingest.load(s2_agri)

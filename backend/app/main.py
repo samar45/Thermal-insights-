@@ -44,7 +44,8 @@ async def analyze(
 
     saved: list[Path] = []
     for i, f in enumerate(files):
-        dest = run_dir / f"input_{i}.tif"
+        suffix = Path(f.filename or "").suffix.lower() or ".tif"
+        dest = run_dir / f"input_{i}{suffix}"
         dest.write_bytes(await f.read())
         saved.append(dest)
 

@@ -72,10 +72,16 @@ def _stretch(arr: np.ndarray) -> np.ndarray:
 def true_color(stack: np.ndarray, profile: dict, out_dir: Path) -> dict | None:
     """RGB composite layer dict, or None when no red/green/blue bands."""
     names = profile["bands"]
-    if not {"red", "green", "blue"} <= names.keys():
+    if {"red", "green", "blue"} <= names.keys():
+        anchor = "red"
+        rgb = np.dstack([_stretch(band(stack, profile, n)) for n in ("red", "green", "blue")])
+    elif "gray" in names:  # plain grayscale photo
+        anchor = "gray"
+        g = _stretch(band(stack, profile, "gray"))
+        rgb = np.dstack([g, g, g])
+    else:
         return None
-    rgb = np.dstack([_stretch(band(stack, profile, n)) for n in ("red", "green", "blue")])
-    alpha = np.isfinite(band(stack, profile, "red"))
+    alpha = np.isfinite(band(stack, profile, anchor))
     rgba = np.dstack([(np.nan_to_num(rgb) * 255).astype(np.uint8),
                       (alpha * 255).astype(np.uint8)])
     png = out_dir / "true_color.png"
@@ -85,5 +91,5 @@ def true_color(stack: np.ndarray, profile: dict, out_dir: Path) -> dict | None:
         "png_path": png.name,
         "geotiff_path": None,
         "legend": {"type": "none", "label": "True colour (2-98% stretch)"},
-        "stats": {"red": array_stats(band(stack, profile, "red"), valid_mask(stack, profile))},
+        "stats": {anchor: array_stats(band(stack, profile, anchor), valid_mask(stack, profile))},
     }

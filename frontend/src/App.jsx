@@ -21,8 +21,10 @@ export default function App() {
   return (
     <div className="app">
       <h1>Satellite Image Analysis <span className="tag">POC — Phase 1</span></h1>
-      <p>Upload a GeoTIFF (or a before/after pair) to inspect its capability profile.</p>
-      <input type="file" multiple accept=".tif,.tiff" onChange={e => setFiles([...e.target.files])} />
+      <p>Upload a GeoTIFF or an ordinary JPG/PNG (or a before/after pair). The tool inspects
+        what the file supports and runs every analysis it can.</p>
+      <input type="file" multiple accept=".tif,.tiff,.jpg,.jpeg,.png"
+        onChange={e => setFiles([...e.target.files])} />
       <button disabled={busy || files.length === 0} onClick={onAnalyze}>
         {busy ? 'Analyzing…' : 'Analyze'}
       </button>

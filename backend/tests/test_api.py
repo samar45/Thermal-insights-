@@ -36,6 +36,22 @@ def test_analyze_returns_profile_and_true_color(s2_agri: Path) -> None:
     assert all("skipped_because" in s for s in body["skips"])
 
 
+def test_analyze_plain_jpg(tmp_path: Path) -> None:
+    """A normal photo still gets a true-colour layer; spectral analyzers skip."""
+    import numpy as np
+    from PIL import Image
+    rng = np.random.default_rng(1)
+    img = rng.integers(0, 255, (64, 64, 3), dtype=np.uint8)
+    path = tmp_path / "photo.jpg"
+    Image.fromarray(img, "RGB").save(path)
+
+    body = _analyze(path)
+    assert body["profile"]["bands"] == {"red": 0, "green": 1, "blue": 2}
+    assert body["profile"]["has_geo"] is False
+    names = [layer["name"] for layer in body["layers"]]
+    assert "True colour" in names
+
+
 def test_results_roundtrip(s2_agri: Path) -> None:
     body = _analyze(s2_agri)
     again = client.get(f"/results/{body['id']}")

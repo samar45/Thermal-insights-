@@ -54,8 +54,14 @@ def _identify_bands(src: rasterio.DatasetReader, filename: str
             bands[TOKEN_MAP[token]] = i
             continue
         ci = src.colorinterp[i] if src.colorinterp else None
-        if ci in (ColorInterp.red, ColorInterp.green, ColorInterp.blue):
+        if ci in (ColorInterp.red, ColorInterp.green, ColorInterp.blue,
+                  ColorInterp.alpha):
             bands[ci.name] = i
+            continue
+        # GDAL marks band 1 of any undescribed multiband file as "gray";
+        # only trust it for true single-band images (grayscale photos).
+        if ci == ColorInterp.gray and src.count == 1:
+            bands["gray"] = i
             continue
         if src.count == 1:
             m = _FILENAME_TOKEN.search(Path(filename).stem)
@@ -87,10 +93,12 @@ def load(path: Path, band_map: dict[str, int] | None = None) -> tuple[np.ndarray
         valid = np.ones(stack.shape, dtype=bool)
         if src.nodata is not None:
             valid &= raw != src.nodata
+        if "alpha" in bands:  # e.g. RGBA PNG: alpha 0 = transparent = nodata
+            valid &= raw[bands["alpha"]] > 0
         stack[~valid] = np.nan
 
-        res = (abs(src.transform.a) + abs(src.transform.e)) / 2 if src.transform else None
         has_geo = src.crs is not None and src.transform is not None
+        res = (abs(src.transform.a) + abs(src.transform.e)) / 2 if has_geo else None
 
         cloud_mask: np.ndarray | None = None
         if "scl" in bands:
