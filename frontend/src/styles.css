@@ -6,3 +6,8 @@ button { margin-left: 12px; padding: 6px 16px; background: #7aa2f7; color: #1014
 button:disabled { opacity: 0.5; cursor: default; }
 pre { background: #1a1f27; padding: 12px; border-radius: 6px; overflow-x: auto; }
 .error { color: #f7768e; }
+.layers { display: flex; flex-wrap: wrap; gap: 16px; }
+.layers img { max-width: 512px; width: 100%; border-radius: 6px; border: 1px solid #2a3140; }
+figure { margin: 0; }
+figcaption { text-align: center; color: #9aa5b1; padding: 4px; }
+

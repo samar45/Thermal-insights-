@@ -1,0 +1,21 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend",
+      "runtimeExecutable": "D:\\Claude projects\\satellite analysis\\.venv\\Scripts\\python.exe",
+      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--port", "8000", "--app-dir", "D:\\Claude projects\\satellite analysis\\backend"],
+      "port": 8000
+    },
+    {
+      "name": "frontend",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "D:\\Claude projects\\satellite analysis\\frontend\\node_modules\\vite\\bin\\vite.js",
+        "D:\\Claude projects\\satellite analysis\\frontend",
+        "--config", "D:\\Claude projects\\satellite analysis\\frontend\\vite.config.js"
+      ],
+      "port": 5173
+    }
+  ]
+}
