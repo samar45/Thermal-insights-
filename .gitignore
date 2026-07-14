@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+frontend/dist/
+backend/results/
+tests/fixtures/*.tif
+!tests/fixtures/.gitkeep
+.env
+*.egg-info/
