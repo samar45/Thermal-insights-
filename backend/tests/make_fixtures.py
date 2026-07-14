@@ -28,14 +28,14 @@ NODATA_CORNER = (slice(0, 16), slice(176, 192))
 
 # name -> reflectance per band (Sentinel-2 L2A 0-10000 scale) and SCL class
 SURFACES = {
-    "water":    {"B02": 800, "B03": 600, "B04": 400, "B08": 200, "B11": 100, "SCL": 6},
-    "veg_high": {"B02": 300, "B03": 500, "B04": 400, "B08": 4000, "B11": 1500, "SCL": 4},
-    "veg_mod":  {"B02": 400, "B03": 700, "B04": 800, "B08": 2400, "B11": 2000, "SCL": 4},
-    "bare":     {"B02": 900, "B03": 1100, "B04": 1300, "B08": 1800, "B11": 2600, "SCL": 5},
-    "urban":    {"B02": 1500, "B03": 1600, "B04": 1700, "B08": 1900, "B11": 2400, "SCL": 5},
-    "cloud":    {"B02": 6000, "B03": 6000, "B04": 6000, "B08": 6000, "B11": 6000, "SCL": 9},
+    "water":    {"B02": 800, "B03": 600, "B04": 400, "B08": 200, "B11": 100, "B12": 80, "SCL": 6},
+    "veg_high": {"B02": 300, "B03": 500, "B04": 400, "B08": 4000, "B11": 1500, "B12": 800, "SCL": 4},
+    "veg_mod":  {"B02": 400, "B03": 700, "B04": 800, "B08": 2400, "B11": 2000, "B12": 1200, "SCL": 4},
+    "bare":     {"B02": 900, "B03": 1100, "B04": 1300, "B08": 1800, "B11": 2600, "B12": 2200, "SCL": 5},
+    "urban":    {"B02": 1500, "B03": 1600, "B04": 1700, "B08": 1900, "B11": 2400, "B12": 2000, "SCL": 5},
+    "cloud":    {"B02": 6000, "B03": 6000, "B04": 6000, "B08": 6000, "B11": 6000, "B12": 5500, "SCL": 9},
 }
-S2_BANDS = ["B02", "B03", "B04", "B08", "B11", "SCL"]
+S2_BANDS = ["B02", "B03", "B04", "B08", "B11", "B12", "SCL"]
 
 
 def write_tif(path: Path, bands: dict[str, np.ndarray], resolution_m: float = 10.0,
@@ -104,7 +104,7 @@ def make_synthetic_anomaly(path: Path) -> None:
     rng = np.random.default_rng(3)
     bands = {name: np.zeros((SIZE, SIZE), dtype=np.uint16) for name in S2_BANDS}
     _paint(bands, (slice(None), slice(None)), "bare", rng)
-    for name in ["B02", "B03", "B04", "B08", "B11"]:
+    for name in ["B02", "B03", "B04", "B08", "B11", "B12"]:
         bands[name][ANOMALY_BLOCK] = 9000
     write_tif(path, bands)
 

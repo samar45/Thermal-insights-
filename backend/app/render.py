@@ -38,14 +38,18 @@ def colormap_png(arr: np.ndarray, path: Path, cmap: str,
 
 
 def categorical_png(labels: np.ndarray, path: Path, colors: list[str]) -> None:
-    """Render integer class labels (NaN-safe float array or int array) to PNG."""
+    """Render integer class labels (NaN-safe float array or int array) to PNG.
+
+    Colors are #RRGGBB or #RRGGBBAA (e.g. "#00000000" = fully transparent class).
+    """
     h, w = labels.shape
     rgba = np.zeros((h, w, 4), dtype=np.uint8)
     finite = np.isfinite(labels.astype(np.float32))
     for cls, hexcol in enumerate(colors):
         r, g, b = (int(hexcol[i:i + 2], 16) for i in (1, 3, 5))
+        a = int(hexcol[7:9], 16) if len(hexcol) == 9 else 255
         sel = finite & (labels == cls)
-        rgba[sel] = (r, g, b, 255)
+        rgba[sel] = (r, g, b, a)
     Image.fromarray(rgba, "RGBA").save(path)
 
 

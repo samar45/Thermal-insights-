@@ -36,6 +36,22 @@ def test_analyze_returns_profile_and_true_color(s2_agri: Path) -> None:
     assert all("skipped_because" in s for s in body["skips"])
 
 
+def test_phase2_acceptance_ndvi_stats_finding(s2_agri: Path) -> None:
+    """Agri fixture -> NDVI layer + stats + at least one templated finding."""
+    body = _analyze(s2_agri, lens="agriculture")
+    ndvi = next(l for l in body["layers"] if l["name"] == "NDVI")
+    assert ndvi["stats"]["valid_pixel_pct"] > 50
+    assert -1 <= ndvi["stats"]["mean"] <= 1
+    png = RESULTS_DIR / body["id"] / Path(ndvi["png_path"]).name
+    assert png.exists()
+
+    assert len(body["findings"]) >= 1
+    assert any("vegetation" in f["text"].lower() for f in body["findings"])
+    for f in body["findings"]:
+        assert f["severity"] in ("info", "notable", "alert")
+        assert f["numbers"], "findings must carry their numbers"
+
+
 def test_analyze_plain_jpg(tmp_path: Path) -> None:
     """A normal photo still gets a true-colour layer; spectral analyzers skip."""
     import numpy as np

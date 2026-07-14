@@ -31,7 +31,8 @@ CROP_PX = 512  # 512 x 512 @ 10 m = ~5 km square
 # asset key in earth-search -> (band description we embed, native res m)
 ASSETS = [
     ("blue", "B02", 10), ("green", "B03", 10), ("red", "B04", 10),
-    ("nir", "B08", 10), ("swir16", "B11", 20), ("scl", "SCL", 20),
+    ("nir", "B08", 10), ("swir16", "B11", 20), ("swir22", "B12", 20),
+    ("scl", "SCL", 20),
 ]
 
 

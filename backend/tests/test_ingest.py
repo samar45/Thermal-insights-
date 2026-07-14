@@ -11,7 +11,8 @@ from tests import make_fixtures
 def test_s2_bands_identified_from_descriptions(s2_agri: Path) -> None:
     stack, profile = ingest.load(s2_agri)
     assert profile["bands"] == {
-        "blue": 0, "green": 1, "red": 2, "nir": 3, "swir16": 4, "scl": 5,
+        "blue": 0, "green": 1, "red": 2, "nir": 3, "swir16": 4, "swir22": 5,
+        "scl": 6,
     }
     assert profile["unresolved"] == []
     assert profile["resolution_m"] == 10.0

@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app import ingest, render, router
+from app.insight import rules
 from app.schemas import AnalyzeResponse
 
 RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
@@ -36,6 +37,9 @@ async def analyze(
 ) -> AnalyzeResponse:
     if not 1 <= len(files) <= 2:
         raise HTTPException(status_code=422, detail="upload 1 image or a before/after pair")
+    if lens and lens not in rules.LENSES:
+        raise HTTPException(status_code=422,
+                            detail=f"lens must be one of {rules.LENSES}")
     mapping = json.loads(band_map) if band_map else None
 
     run_id = uuid.uuid4().hex[:12]
@@ -73,12 +77,15 @@ async def analyze(
             if layer.get(key):
                 layer[key] = f"/files/{run_id}/{layer[key]}"
 
+    api_profile = ingest.profile_for_api(profile)
+    findings = rules.generate(findings_inputs, api_profile, lens=lens)
+
     response = AnalyzeResponse(
         id=run_id,
-        profile=ingest.profile_for_api(profile),
+        profile=api_profile,
         layers=layers,
         skips=skips,
-        findings=[],
+        findings=findings,
     )
     (run_dir / "results.json").write_text(response.model_dump_json(indent=2))
     return response
