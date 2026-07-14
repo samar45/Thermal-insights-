@@ -51,6 +51,10 @@ def run_all(stack: np.ndarray, profile: dict, out_dir: Path
 
         try:
             result = mod.analyze(stack, profile)
+        except ValueError as exc:  # analyzers self-skip with a clean reason
+            log.info("analyzer %s skipped itself: %s", name, exc)
+            skips.append({"analyzer": name, "skipped_because": str(exc)})
+            continue
         except Exception as exc:  # analyzer crash must not sink the whole run
             log.exception("analyzer %s failed", name)
             skips.append({"analyzer": name, "skipped_because": f"failed: {exc}"})

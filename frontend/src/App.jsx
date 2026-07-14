@@ -37,7 +37,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <h1>Satellite Image Analysis <span className="tag">POC — Phase 2</span></h1>
+      <h1>Satellite Image Analysis <span className="tag">POC — Phase 3</span></h1>
       <p>Upload a GeoTIFF or an ordinary JPG/PNG (or a before/after pair). The tool inspects
         what the file supports and runs every analysis it can.</p>
       <div className="controls">
