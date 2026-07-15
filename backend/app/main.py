@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app import ingest, render, router
-from app.insight import rules
+from app.insight import narrator, rules
 from app.schemas import AnalyzeResponse
 
 RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
@@ -79,6 +79,8 @@ async def analyze(
 
     api_profile = ingest.profile_for_api(profile)
     findings = rules.generate(findings_inputs, api_profile, lens=lens)
+    report_md, source = narrator.narrate(api_profile, findings, layers, skips,
+                                         lens=lens)
 
     response = AnalyzeResponse(
         id=run_id,
@@ -86,9 +88,12 @@ async def analyze(
         layers=layers,
         skips=skips,
         findings=findings,
+        report_markdown=report_md,
+        narration_source=source,
     )
     (run_dir / "results.json").write_text(response.model_dump_json(indent=2),
                                           encoding="utf-8")
+    (run_dir / "report.md").write_text(report_md, encoding="utf-8")
     return response
 
 

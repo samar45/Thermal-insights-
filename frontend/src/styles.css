@@ -20,4 +20,9 @@ figcaption { text-align: center; color: #9aa5b1; padding: 4px; font-weight: 600;
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 details { font-size: 0.85rem; color: #9aa5b1; }
 details pre { font-size: 0.75rem; }
+.report { background: #151a22; border: 1px solid #2a3140; border-radius: 8px; padding: 8px 20px; line-height: 1.6; }
+.report h2 { border-bottom: 1px solid #2a3140; padding-bottom: 6px; }
+.report h3 { color: #7aa2f7; }
+.source-tag { font-size: 0.7rem; color: #9aa5b1; border: 1px solid #2a3140; border-radius: 4px; padding: 2px 6px; margin-left: 10px; vertical-align: middle; }
+button.download { font-size: 0.75rem; margin-left: 10px; padding: 4px 10px; vertical-align: middle; }
 

@@ -52,6 +52,19 @@ def test_phase2_acceptance_ndvi_stats_finding(s2_agri: Path) -> None:
         assert f["numbers"], "findings must carry their numbers"
 
 
+def test_phase5_report_offline(s2_agri: Path, monkeypatch) -> None:
+    """Acceptance: full report generates via the offline fallback path."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    body = _analyze(s2_agri, lens="environment")
+    assert body["narration_source"] == "template"
+    md = body["report_markdown"]
+    assert md.startswith("# Satellite image analysis report")
+    assert "## Findings" in md
+    assert "## Analyses performed" in md
+    # report.md is exported alongside the artifacts
+    assert (RESULTS_DIR / body["id"] / "report.md").exists()
+
+
 def test_analyze_plain_jpg(tmp_path: Path) -> None:
     """A normal photo still gets a true-colour layer; spectral analyzers skip."""
     import numpy as np
