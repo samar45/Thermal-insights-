@@ -16,6 +16,7 @@ from app.schemas import AnalyzeResponse
 
 RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
 RESULTS_DIR.mkdir(exist_ok=True)
+FIXTURES_DIR = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 
 app = FastAPI(title="Satellite Image Analysis POC")
 app.add_middleware(
@@ -29,14 +30,19 @@ def root() -> dict:
     return {"service": "satellite-analysis-poc"}
 
 
+@app.get("/samples")
+def list_samples() -> dict:
+    """Bundled demo images (fixtures) analysable without a file upload."""
+    return {"samples": sorted(p.name for p in FIXTURES_DIR.glob("*.tif"))}
+
+
 @app.post("/analyze", response_model=AnalyzeResponse)
 async def analyze(
-    files: list[UploadFile] = File(...),
+    files: list[UploadFile] = File(default=[]),
+    sample: str | None = Form(default=None),
     lens: str | None = Form(default=None),
     band_map: str | None = Form(default=None),
 ) -> AnalyzeResponse:
-    if not 1 <= len(files) <= 2:
-        raise HTTPException(status_code=422, detail="upload 1 image or a before/after pair")
     if lens and lens not in rules.LENSES:
         raise HTTPException(status_code=422,
                             detail=f"lens must be one of {rules.LENSES}")
@@ -47,11 +53,23 @@ async def analyze(
     run_dir.mkdir(parents=True)
 
     saved: list[Path] = []
-    for i, f in enumerate(files):
-        suffix = Path(f.filename or "").suffix.lower() or ".tif"
-        dest = run_dir / f"input_{i}{suffix}"
-        dest.write_bytes(await f.read())
-        saved.append(dest)
+    if sample:
+        for i, name in enumerate([s.strip() for s in sample.split(",")][:2]):
+            src = FIXTURES_DIR / Path(name).name  # no path traversal
+            if src.suffix.lower() != ".tif" or not src.exists():
+                raise HTTPException(status_code=404, detail=f"unknown sample {name}")
+            dest = run_dir / f"input_{i}.tif"
+            dest.write_bytes(src.read_bytes())
+            saved.append(dest)
+    else:
+        for i, f in enumerate(files):
+            suffix = Path(f.filename or "").suffix.lower() or ".tif"
+            dest = run_dir / f"input_{i}{suffix}"
+            dest.write_bytes(await f.read())
+            saved.append(dest)
+    if not 1 <= len(saved) <= 2:
+        raise HTTPException(status_code=422,
+                            detail="upload 1 image or a before/after pair")
 
     try:
         stack, profile = ingest.load(saved[0], band_map=mapping)

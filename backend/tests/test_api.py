@@ -81,6 +81,19 @@ def test_analyze_plain_jpg(tmp_path: Path) -> None:
     assert "True colour" in names
 
 
+def test_sample_analysis() -> None:
+    resp = client.get("/samples")
+    assert resp.status_code == 200
+    assert "s2_agri.tif" in resp.json()["samples"]
+
+    resp = client.post("/analyze", data={"sample": "s2_agri.tif"})
+    assert resp.status_code == 200
+    assert any(l["name"] == "NDVI" for l in resp.json()["layers"])
+
+    assert client.post("/analyze", data={"sample": "../evil.tif"}).status_code == 404
+    assert client.post("/analyze", data={}).status_code == 422
+
+
 def test_results_roundtrip(s2_agri: Path) -> None:
     body = _analyze(s2_agri)
     again = client.get(f"/results/{body['id']}")
