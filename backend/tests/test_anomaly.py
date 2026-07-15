@@ -69,3 +69,42 @@ def test_quiet_scene_flags_little(tmp_path: Path) -> None:
     profile["out_dir"] = tmp_path
     result = anomaly.analyze(stack, profile)
     assert result["findings_input"]["anomaly_pct"] < 2
+
+
+def test_rx_flags_injected_block(synthetic_anomaly: Path, tmp_path: Path) -> None:
+    stack, profile = ingest.load(synthetic_anomaly)
+    profile["out_dir"] = tmp_path
+    result = anomaly.analyze(stack, profile)
+
+    fi = result["findings_input"]
+    assert fi["rx_anomaly_pct"] > 0
+    r0, c0 = (make_fixtures.ANOMALY_BLOCK[0].start,
+              make_fixtures.ANOMALY_BLOCK[1].start)
+    top_r, top_c = fi["top_rx_rowcol"]
+    assert r0 <= top_r < r0 + 16
+    assert c0 <= top_c < c0 + 16
+
+    rx_layers = [l for l in result["layers"] if l["name"] == "RX anomaly (pixel)"]
+    assert len(rx_layers) == 1
+    assert (tmp_path / rx_layers[0]["png_path"]).exists()
+
+
+def test_rx_quiet_scene(tmp_path: Path) -> None:
+    """A pure-noise 2-band scene should flag (almost) no RX pixels."""
+    import rasterio
+    from rasterio.transform import from_origin
+    rng = np.random.default_rng(1)
+    arr = rng.normal(1000, 30, (2, 192, 192)).astype(np.uint16)
+    path = tmp_path / "quiet_rx.tif"
+    with rasterio.open(path, "w", driver="GTiff", height=192, width=192,
+                       count=2, dtype="uint16", crs="EPSG:32643",
+                       transform=from_origin(0, 0, 10, 10), nodata=0) as dst:
+        dst.write(arr[0], 1)
+        dst.set_band_description(1, "B04")
+        dst.write(arr[1], 2)
+        dst.set_band_description(2, "B08")
+
+    stack, profile = ingest.load(path)
+    profile["out_dir"] = tmp_path
+    result = anomaly.analyze(stack, profile)
+    assert result["findings_input"]["rx_anomaly_pct"] < 1.0

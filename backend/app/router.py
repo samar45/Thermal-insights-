@@ -11,7 +11,8 @@ import numpy as np
 log = logging.getLogger(__name__)
 
 # Analyzer modules are registered by name; each must expose REQUIRES and analyze().
-ANALYZER_MODULES = ["indices", "thermal", "cluster", "anomaly", "change"]
+ANALYZER_MODULES = ["indices", "thermal", "water", "cluster", "anomaly",
+                    "burn", "change"]
 
 
 def _unmet(requires: dict, profile: dict) -> str | None:

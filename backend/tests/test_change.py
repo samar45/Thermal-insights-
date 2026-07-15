@@ -50,6 +50,30 @@ def test_harvest_change_detected(s2_agri: Path, s2_agri_later: Path,
     assert np.nanmean(d[hr, hc]) < -0.5
 
 
+def test_cva_and_transitions(s2_agri: Path, s2_agri_later: Path,
+                             tmp_path: Path) -> None:
+    """Flood block -> new water; harvest+burn -> vegetation loss; CVA layer."""
+    stack, profile = _load_pair(s2_agri, s2_agri_later, tmp_path)
+    result = change.analyze(stack, profile)
+
+    names = [layer["name"] for layer in result["layers"]]
+    assert "Change magnitude (CVA)" in names
+    assert (tmp_path / "change_magnitude.png").exists()
+    assert set(result["stats"]["cva_indices"]) == {"NDVI", "MNDWI", "NDBI"}
+
+    fi = result["findings_input"]
+    # flood block = 48x24 = 1152 px of ~35700 valid ≈ 3.2%
+    assert 2 <= fi["new_water_pct"] <= 5
+    assert fi["lost_water_pct"] < 0.5
+    # harvest (6144) + burn (2304) turned vegetation into other ≈ 23%
+    assert 15 <= fi["veg_loss_pct"] <= 30
+    assert fi["veg_gain_pct"] < 3
+
+    from app.insight import rules
+    findings = rules.generate({"change": fi}, {"cloud_pct": 0.0})
+    assert any("flooded" in f["text"] for f in findings)
+
+
 def test_partial_overlap_warns(s2_agri: Path, s2_agri_later: Path,
                                tmp_path: Path) -> None:
     """Shift B's footprint 25% east -> overlap 75%, warning finding emitted."""

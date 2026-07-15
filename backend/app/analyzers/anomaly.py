@@ -1,9 +1,15 @@
 """Block anomaly detection: IsolationForest over per-block band statistics,
 with a z-score fallback when the scene has too few blocks for a forest.
+
+Complemented by a pixel-level RX (Reed-Xiaoli) detector that runs on the
+full-resolution grid: RX(x) = (x-mu)ᵀ Σ⁻¹ (x-mu) with mu/Σ the mean and
+covariance over all valid pixels across the same feature bands. This flags
+individual anomalous pixels alongside the coarse 16x16 block scan.
 """
 from __future__ import annotations
 
 import numpy as np
+from scipy.stats import chi2
 from sklearn.ensemble import IsolationForest
 
 from app.common import band, valid_mask
@@ -70,6 +76,40 @@ def _scores(flat: np.ndarray, valid_flat: np.ndarray) -> np.ndarray:
     return scores
 
 
+def _rx_scores(stack: np.ndarray, profile: dict, mask: np.ndarray) -> np.ndarray:
+    """Per-pixel RX statistic over the feature bands.
+
+    RX(x) = (x-mu)ᵀ Σ⁻¹ (x-mu) with mu, Σ the mean/covariance over all valid
+    pixels. Σ is ridge-regularised before inversion. Returns (H, W) float32
+    with NaN outside `mask`. A single feature band degenerates to a squared
+    z-score, which is fine.
+    """
+    features = [f for f in profile["bands"] if f not in NON_FEATURE_BANDS]
+    if len(features) < 1:
+        raise ValueError("needs at least 1 identified band for RX scan")
+    h, w = mask.shape
+    stacked = np.stack([band(stack, profile, f) for f in features], axis=-1)
+    x = stacked[mask].astype(np.float64)          # (N, B)
+    n, b = x.shape
+
+    mu = x.mean(axis=0)
+    d = x - mu
+    cov = np.cov(x, rowvar=False)
+    cov = np.atleast_2d(cov)
+    ridge = 1e-6 * np.trace(cov) / max(n, 1)
+    cov_reg = cov + ridge * np.eye(b)
+    try:
+        cov_inv = np.linalg.solve(cov_reg, np.eye(b))
+    except np.linalg.LinAlgError:
+        cov_inv = np.linalg.pinv(cov_reg)
+
+    rx = np.einsum("ij,jk,ik->i", d, cov_inv, d)
+
+    out = np.full((h, w), np.nan, dtype=np.float32)
+    out[mask] = rx.astype(np.float32)
+    return out
+
+
 def analyze(stack: np.ndarray, profile: dict) -> dict:
     out_dir = profile["out_dir"]
     flat, block_valid, rows, cols, mask = _block_features(stack, profile)
@@ -111,16 +151,48 @@ def analyze(stack: np.ndarray, profile: dict) -> dict:
     else:
         top_rowcol = None
 
+    valid_pixel_pct = round(float(mask.mean()) * 100, 2)
     stats = {
-        "valid_pixel_pct": round(float(mask.mean()) * 100, 2),
+        "valid_pixel_pct": valid_pixel_pct,
         "valid_block_pct": round(float(valid_flat.sum()) / (rows * cols) * 100, 2),
         "n_blocks": int(rows * cols),
         "n_anomalous_blocks": n_flagged,
         "anomaly_pct": anomaly_pct,
     }
+
+    # pixel-level RX detector over the full-resolution grid
+    rx = _rx_scores(stack, profile, mask)
+    n_bands = len([f for f in profile["bands"] if f not in NON_FEATURE_BANDS])
+    rx_threshold = float(chi2.ppf(0.999, df=n_bands))
+    rx_valid = rx[mask]
+    rx_flag = rx_valid > rx_threshold
+    n_valid = int(mask.sum())
+    rx_anomaly_pct = round(int(rx_flag.sum()) / n_valid * 100, 2) if n_valid else 0.0
+
+    rx_png = out_dir / "rx_anomaly.png"
+    colormap_png(rx, rx_png, "inferno", 0.0, rx_threshold * 2)
+
+    rx_stats = {"rx_anomaly_pct": rx_anomaly_pct, "valid_pixel_pct": valid_pixel_pct}
+    rx_layer = {
+        "name": "RX anomaly (pixel)", "png_path": rx_png.name,
+        "geotiff_path": None,
+        "legend": {"type": "gradient", "label": "RX score (χ² scale)",
+                   "cmap": "inferno", "vmin": 0.0, "vmax": rx_threshold * 2},
+        "stats": rx_stats,
+    }
+
+    stats["rx_anomaly_pct"] = rx_anomaly_pct
+    stats["rx_threshold"] = round(rx_threshold, 2)
+
     findings_input = {"anomaly_pct": anomaly_pct,
                       "n_anomalous_blocks": n_flagged,
-                      "top_anomaly_rowcol": top_rowcol}
+                      "top_anomaly_rowcol": top_rowcol,
+                      "rx_anomaly_pct": rx_anomaly_pct}
+    if bool(rx_flag.any()):
+        top_idx = int(np.nanargmax(np.where(np.isfinite(rx), rx, -np.inf)))
+        rr, cc = np.unravel_index(top_idx, rx.shape)
+        findings_input["top_rx_rowcol"] = [int(rr), int(cc)]
+
     return {
         "layers": [
             {"name": "Anomaly score", "png_path": score_png.name,
@@ -133,6 +205,7 @@ def analyze(stack: np.ndarray, profile: dict) -> dict:
              "legend": classes_legend("Anomalous blocks", [
                  ("#ff2d00", f"{n_flagged} flagged block(s)")]),
              "stats": stats},
+            rx_layer,
         ],
         "stats": stats,
         "findings_input": findings_input,

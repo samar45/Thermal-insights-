@@ -52,7 +52,20 @@ def generate(findings_inputs: dict[str, dict], profile: dict[str, Any],
             "partial harvest, fallow rotation, or crop stress.",
             {"sparse_veg_pct": idx["sparse_veg_pct"],
              "dense_veg_pct": idx["dense_veg_pct"]}))
-    if idx.get("water_pct", 0) >= 2:
+    # dedicated water analyzer (Otsu) supersedes the fixed-threshold estimate
+    wa = findings_inputs.get("water", {})
+    if "water_pct" in wa:
+        if wa["water_pct"] >= 1:
+            n = {k: v for k, v in wa.items() if k != "stats"}
+            body = (f" across {wa['n_water_bodies']} distinct bodies"
+                    if wa.get("n_water_bodies", 0) > 1 else "")
+            largest = (f"; the largest spans {wa['largest_body_ha']} ha"
+                       if wa.get("largest_body_ha") else "")
+            findings.append(_f(
+                "info", ["environment"],
+                f"Surface water covers {wa['water_pct']}% of the valid area"
+                f"{body}{largest} ({wa['index_used']}, auto threshold).", n))
+    elif idx.get("water_pct", 0) >= 2:
         findings.append(_f(
             "info", ["environment"],
             f"Open water covers about {idx['water_pct']}% of the valid area.",
@@ -83,7 +96,35 @@ def generate(findings_inputs: dict[str, dict], profile: dict[str, Any],
                 f"{n['max_temp_c']} °C against a scene mean of "
                 f"{n['mean_temp_c']} °C.", n))
 
+    bu = findings_inputs.get("burn", {})
+    if bu.get("burned_pct", 0) >= 0.5:
+        n = {k: v for k, v in bu.items() if k != "stats"}
+        where = ""
+        if bu.get("largest_burn_rowcol"):
+            r, c = bu["largest_burn_rowcol"]
+            where = f", largest scar centred near row {r}, col {c}"
+        if bu.get("largest_burn_ha"):
+            where += f" (~{bu['largest_burn_ha']} ha)"
+        sev = "alert" if bu.get("moderate_plus_pct", 0) >= 0.5 else "notable"
+        findings.append(_f(
+            sev, ["environment", "agriculture"],
+            f"Burn-severity mapping (dNBR) classifies {bu['burned_pct']}% of "
+            f"the overlapping area as burned"
+            f" ({bu.get('moderate_plus_pct', 0)}% moderate-or-high severity)"
+            f"{where}. Note: agricultural clearing can produce similar "
+            "spectral signals.", n))
+
     an = findings_inputs.get("anomaly", {})
+    if an.get("rx_anomaly_pct", 0) >= 0.2:
+        numbers = {k: v for k, v in an.items() if k != "stats"}
+        where = ""
+        if an.get("top_rx_rowcol"):
+            r, c = an["top_rx_rowcol"]
+            where = f", strongest at row {r}, col {c}"
+        findings.append(_f(
+            "notable", ["security"],
+            f"Pixel-level RX detection flags {an['rx_anomaly_pct']}% of pixels "
+            f"as spectrally anomalous{where}.", numbers))
     if an.get("anomaly_pct", 0) >= 0.5:
         numbers = {k: v for k, v in an.items() if k != "stats"}
         where = (f" (strongest at pixel {an['top_anomaly_rowcol']})"
@@ -131,6 +172,24 @@ def generate(findings_inputs: dict[str, dict], profile: dict[str, Any],
                 f"The two images overlap on only {ch['overlap_pct']}% of their "
                 "footprints; change statistics cover the overlap only.",
                 {"overlap_pct": ch["overlap_pct"]}))
+        if ch.get("new_water_pct", 0) >= 1:
+            findings.append(_f(
+                "alert", ["environment"],
+                f"Newly flooded area: {ch['new_water_pct']}% of the "
+                "overlapping area changed from land to water between the "
+                "two dates.", {"new_water_pct": ch["new_water_pct"]}))
+        if ch.get("lost_water_pct", 0) >= 1:
+            findings.append(_f(
+                "notable", ["environment"],
+                f"Water loss: {ch['lost_water_pct']}% of the overlapping "
+                "area changed from water to land (drawdown or drying).",
+                {"lost_water_pct": ch["lost_water_pct"]}))
+        if ch.get("veg_gain_pct", 0) >= 5:
+            findings.append(_f(
+                "info", ["agriculture", "environment"],
+                f"Greening: {ch['veg_gain_pct']}% of the overlapping area "
+                "gained vegetation cover.",
+                {"veg_gain_pct": ch["veg_gain_pct"]}))
         if ch.get("alignment_assumed"):
             findings.append(_f(
                 "notable", ["environment"],

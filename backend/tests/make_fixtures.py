@@ -25,6 +25,9 @@ CROP_TO_HARVEST = (slice(64, 192), slice(48, 96))   # becomes bare in the later 
 CROP_MODERATE = (slice(64, 192), slice(96, 192))
 CLOUD = (slice(150, 180), slice(150, 180))
 NODATA_CORNER = (slice(0, 16), slice(176, 192))
+# later-scene events
+BURN_BLOCK = (slice(96, 144), slice(96, 144))       # crops -> burn scar
+FLOOD_BLOCK = (slice(0, 48), slice(48, 72))         # bare -> water (lake grows)
 
 # name -> reflectance per band (Sentinel-2 L2A 0-10000 scale) and SCL class
 SURFACES = {
@@ -34,6 +37,8 @@ SURFACES = {
     "bare":     {"B02": 900, "B03": 1100, "B04": 1300, "B08": 1800, "B11": 2600, "B12": 2200, "SCL": 5},
     "urban":    {"B02": 1500, "B03": 1600, "B04": 1700, "B08": 1900, "B11": 2400, "B12": 2000, "SCL": 5},
     "cloud":    {"B02": 6000, "B03": 6000, "B04": 6000, "B08": 6000, "B11": 6000, "B12": 5500, "SCL": 9},
+    # char + ash: very low NIR, very high SWIR2.2 -> NBR collapses
+    "burned":   {"B02": 400, "B03": 450, "B04": 500, "B08": 500, "B11": 2800, "B12": 3200, "SCL": 5},
 }
 S2_BANDS = ["B02", "B03", "B04", "B08", "B11", "B12", "SCL"]
 
@@ -85,10 +90,12 @@ def make_s2_agri(path: Path) -> None:
 
 
 def make_s2_agri_later(path: Path) -> None:
-    """Same footprint, later date: one crop block harvested to bare soil."""
+    """Same footprint, later date: harvest, a burn scar, and a flood."""
     bands = _agri_scene(seed=1)
     rng = np.random.default_rng(2)
     _paint(bands, CROP_TO_HARVEST, "bare", rng)
+    _paint(bands, BURN_BLOCK, "burned", rng)
+    _paint(bands, FLOOD_BLOCK, "water", rng)
     bands["SCL"][CLOUD] = 4  # previous cloud gone
     _paint(bands, CLOUD, "veg_mod", rng)
     for name in S2_BANDS:

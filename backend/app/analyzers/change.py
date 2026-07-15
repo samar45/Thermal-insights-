@@ -1,23 +1,31 @@
-"""Two-date change detection: NDVI differencing + connected change clusters.
+"""Two-date change detection: NDVI differencing, CVA, class transitions.
 
 Upload order is [before, after]; image B (after) is reprojected/resampled onto
-image A's grid (bilinear; nearest never needed here since only reflectance
-bands are differenced). Requires overlapping footprints; overlap < 90% is
-reported to the rules engine as a warning finding.
+image A's grid (bilinear). Three products:
+- ΔNDVI map + connected change clusters (vegetation change, where and how big)
+- Change Vector Analysis (CVA) magnitude: sqrt of the summed squared deltas of
+  every computable index (NDVI, MNDWI, NDBI) — catches change that any single
+  index would miss
+- Coarse from→to class transitions (water / vegetation / other) yielding
+  flooding, water-loss, clearing, and greening percentages
+
+Requires overlapping footprints; overlap < 90% is reported as a warning.
 """
 from __future__ import annotations
 
 import numpy as np
-from rasterio.warp import Resampling, reproject, transform_bounds
+from rasterio.warp import transform_bounds
 from scipy import ndimage
 
-from app.common import band, safe_ratio, valid_mask
+from app.common import band, reproject_to_grid, safe_ratio, valid_mask
 from app.render import categorical_png, classes_legend, colormap_png, gradient_legend, save_geotiff
 
 REQUIRES = {"bands": ["red", "nir"], "pair": True, "max_resolution_m": None}
 
-CHANGE_THRESHOLD = 0.2  # |ΔNDVI| beyond this counts as changed
+CHANGE_THRESHOLD = 0.2   # |ΔNDVI| beyond this counts as changed
 TOP_CLUSTERS = 3
+VEG_NDVI = 0.3           # coarse-class thresholds for transitions
+WATER_MNDWI = 0.0
 
 
 def _overlap_pct(profile: dict, profile_b: dict) -> float:
@@ -32,29 +40,40 @@ def _overlap_pct(profile: dict, profile_b: dict) -> float:
     return round((ix1 - ix0) * (iy1 - iy0) / a_area * 100, 1)
 
 
-def _ndvi_on_a_grid(stack_b: np.ndarray, profile_b: dict, profile: dict
-                    ) -> np.ndarray:
-    """NDVI of image B, cloud-masked, reprojected onto image A's grid."""
-    nd_b = safe_ratio(band(stack_b, profile_b, "nir") - band(stack_b, profile_b, "red"),
-                      band(stack_b, profile_b, "nir") + band(stack_b, profile_b, "red"))
+INDEX_BANDS = {"NDVI": ("nir", "red"), "MNDWI": ("green", "swir16"),
+               "NDBI": ("swir16", "nir")}
+
+
+def _index(stack: np.ndarray, prof: dict, name: str) -> np.ndarray:
+    a, b = INDEX_BANDS[name]
+    return safe_ratio(band(stack, prof, a) - band(stack, prof, b),
+                      band(stack, prof, a) + band(stack, prof, b))
+
+
+def _index_pair(name: str, stack: np.ndarray, profile: dict,
+                stack_b: np.ndarray, profile_b: dict
+                ) -> tuple[np.ndarray, np.ndarray]:
+    """Index for A (cloud/nodata-masked) and for B warped onto A's grid."""
+    ia = _index(stack, profile, name)
+    ia[~valid_mask(stack, profile)] = np.nan
+    ib = _index(stack_b, profile_b, name)
     cloud_b = profile_b.get("cloud_mask")
     if cloud_b is not None:
-        nd_b[cloud_b] = np.nan
+        ib[cloud_b] = np.nan
+    return ia, reproject_to_grid(ib, profile_b, profile)
 
-    if not (profile["has_geo"] and profile_b["has_geo"]):
-        if nd_b.shape != (profile["height"], profile["width"]):
-            raise ValueError("pair without georeference must have identical size")
-        return nd_b  # assume pixel-aligned
 
-    dst = np.full((profile["height"], profile["width"]), np.nan, dtype=np.float32)
-    reproject(
-        source=nd_b, destination=dst,
-        src_transform=profile_b["transform"], src_crs=profile_b["crs"],
-        dst_transform=profile["transform"], dst_crs=profile["crs"],
-        src_nodata=np.nan, dst_nodata=np.nan,
-        resampling=Resampling.bilinear,
-    )
-    return dst
+def _has_bands(prof: dict, name: str) -> bool:
+    return set(INDEX_BANDS[name]) <= prof["bands"].keys()
+
+
+def _coarse_class(ndvi: np.ndarray, mndwi: np.ndarray) -> np.ndarray:
+    """0 = other, 1 = vegetation, 2 = water; NaN where either index is NaN."""
+    cls = np.zeros(ndvi.shape, dtype=np.float32)
+    cls[ndvi > VEG_NDVI] = 1.0
+    cls[mndwi > WATER_MNDWI] = 2.0  # water wins over vegetation
+    cls[~(np.isfinite(ndvi) & np.isfinite(mndwi))] = np.nan
+    return cls
 
 
 def analyze(stack: np.ndarray, profile: dict) -> dict:
@@ -74,10 +93,7 @@ def analyze(stack: np.ndarray, profile: dict) -> dict:
         if overlap_pct == 0.0:
             raise ValueError("image footprints do not overlap")
 
-    nd_a = safe_ratio(band(stack, profile, "nir") - band(stack, profile, "red"),
-                      band(stack, profile, "nir") + band(stack, profile, "red"))
-    nd_a[~valid_mask(stack, profile)] = np.nan
-    nd_b = _ndvi_on_a_grid(stack_b, profile_b, profile)
+    nd_a, nd_b = _index_pair("NDVI", stack, profile, stack_b, profile_b)
 
     delta = (nd_b - nd_a).astype(np.float32)  # negative = vegetation loss
     valid = np.isfinite(delta)
@@ -92,6 +108,36 @@ def analyze(stack: np.ndarray, profile: dict) -> dict:
 
     clusters = _top_clusters(changed, delta, profile)
 
+    # --- CVA magnitude over every computable index delta -------------------
+    deltas: dict[str, np.ndarray] = {"NDVI": delta}
+    for extra in ("MNDWI", "NDBI"):
+        if _has_bands(profile, extra) and _has_bands(profile_b, extra):
+            ea, eb = _index_pair(extra, stack, profile, stack_b, profile_b)
+            deltas[extra] = (eb - ea).astype(np.float32)
+    cva = np.sqrt(np.nansum([d ** 2 for d in deltas.values()], axis=0)
+                  ).astype(np.float32)
+    cva[~valid] = np.nan
+    cva_mean = round(float(np.nanmean(cva)), 3)
+
+    # --- coarse from→to class transitions (needs MNDWI for the water class)
+    transitions: dict[str, float] = {}
+    if "MNDWI" in deltas:
+        ma, mb = _index_pair("MNDWI", stack, profile, stack_b, profile_b)
+        cls_a = _coarse_class(nd_a, ma)
+        cls_b = _coarse_class(nd_b, mb)
+        both = valid & np.isfinite(cls_a) & np.isfinite(cls_b)
+        n_both = max(int(both.sum()), 1)
+
+        def pct(sel: np.ndarray) -> float:
+            return round(float((sel & both).sum()) / n_both * 100, 2)
+
+        transitions = {
+            "new_water_pct": pct((cls_a != 2) & (cls_b == 2)),
+            "lost_water_pct": pct((cls_a == 2) & (cls_b != 2)),
+            "veg_loss_pct": pct((cls_a == 1) & (cls_b == 0)),
+            "veg_gain_pct": pct((cls_a == 0) & (cls_b == 1)),
+        }
+
     delta_png, delta_tif = out_dir / "ndvi_change.png", out_dir / "ndvi_change.tif"
     colormap_png(delta, delta_png, "RdBu", -1.0, 1.0)
     save_geotiff(delta, profile, delta_tif)
@@ -103,34 +149,43 @@ def analyze(stack: np.ndarray, profile: dict) -> dict:
     mask_png = out_dir / "change_mask.png"
     categorical_png(classes, mask_png, ["#00000000", "#d32f2f", "#1976d2"])
 
+    cva_png = out_dir / "change_magnitude.png"
+    colormap_png(cva, cva_png, "viridis", 0.0, 1.0)
+
     stats = {
         "valid_pixel_pct": round(n_valid / delta.size * 100, 2),
         "changed_pct": changed_pct, "loss_pct": loss_pct, "gain_pct": gain_pct,
         "overlap_pct": overlap_pct,
         "alignment_assumed": alignment_assumed,
         "delta_ndvi_threshold": CHANGE_THRESHOLD,
+        "cva_indices": sorted(deltas.keys()),
+        "cva_mean": cva_mean,
+        **transitions,
     }
     findings_input = {
         "changed_pct": changed_pct, "loss_pct": loss_pct, "gain_pct": gain_pct,
         "overlap_pct": overlap_pct, "alignment_assumed": alignment_assumed,
         "clusters": clusters,
+        **transitions,
     }
-    return {
-        "layers": [
-            {"name": "NDVI change (after − before)", "png_path": delta_png.name,
-             "geotiff_path": delta_tif.name,
-             "legend": gradient_legend("ΔNDVI", "RdBu", -1.0, 1.0),
-             "stats": stats},
-            {"name": "Changed areas", "png_path": mask_png.name,
-             "geotiff_path": None,
-             "legend": classes_legend("Changed areas", [
-                 ("#d32f2f", f"loss (ΔNDVI < −{CHANGE_THRESHOLD})"),
-                 ("#1976d2", f"gain (ΔNDVI > {CHANGE_THRESHOLD})")]),
-             "stats": stats},
-        ],
-        "stats": stats,
-        "findings_input": findings_input,
-    }
+    layers = [
+        {"name": "NDVI change (after − before)", "png_path": delta_png.name,
+         "geotiff_path": delta_tif.name,
+         "legend": gradient_legend("ΔNDVI", "RdBu", -1.0, 1.0),
+         "stats": stats},
+        {"name": "Changed areas", "png_path": mask_png.name,
+         "geotiff_path": None,
+         "legend": classes_legend("Changed areas", [
+             ("#d32f2f", f"loss (ΔNDVI < −{CHANGE_THRESHOLD})"),
+             ("#1976d2", f"gain (ΔNDVI > {CHANGE_THRESHOLD})")]),
+         "stats": stats},
+        {"name": "Change magnitude (CVA)", "png_path": cva_png.name,
+         "geotiff_path": None,
+         "legend": gradient_legend(
+             f"CVA over {'+'.join(sorted(deltas.keys()))}", "viridis", 0.0, 1.0),
+         "stats": stats},
+    ]
+    return {"layers": layers, "stats": stats, "findings_input": findings_input}
 
 
 def _top_clusters(changed: np.ndarray, delta: np.ndarray, profile: dict
