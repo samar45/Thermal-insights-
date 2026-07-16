@@ -68,6 +68,11 @@ def _identify_bands(src: rasterio.DatasetReader, filename: str
             if m and m.group(1).upper() in TOKEN_MAP:
                 bands[TOKEN_MAP[m.group(1).upper()]] = i
                 continue
+            # real single-band thermal downloads: recognise by filename keyword
+            if re.search(r"thermal|lwir|tir|lst|st_b10|_b10\b",
+                         Path(filename).stem, re.IGNORECASE):
+                bands["thermal"] = i
+                continue
         unresolved[i] = desc if desc else f"band_{i + 1}?"
 
     return bands, unresolved

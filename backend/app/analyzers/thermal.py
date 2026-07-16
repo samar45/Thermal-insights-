@@ -42,7 +42,7 @@ def analyze(stack: np.ndarray, profile: dict) -> dict:
     hotspot_pct = round(float((temp[finite] >= p95).sum()) / finite.sum() * 100, 1)
 
     lst_png, lst_tif = out_dir / "lst.png", out_dir / "lst.tif"
-    colormap_png(temp, lst_png, "magma", stats["p2"], stats["p98"])
+    colormap_png(temp, lst_png, "turbo", stats["p2"], stats["p98"])
     save_geotiff(temp, profile, lst_tif)
 
     hot_png = out_dir / "thermal_hotspots.png"
@@ -56,7 +56,7 @@ def analyze(stack: np.ndarray, profile: dict) -> dict:
         "layers": [
             {"name": "Surface temperature (°C)", "png_path": lst_png.name,
              "geotiff_path": lst_tif.name,
-             "legend": gradient_legend("Surface temperature (°C)", "magma",
+             "legend": gradient_legend("Surface temperature (°C)", "turbo",
                                        stats["p2"], stats["p98"]),
              "stats": stats},
             {"name": "Thermal hotspots", "png_path": hot_png.name,

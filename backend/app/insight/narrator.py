@@ -1,10 +1,13 @@
-"""Report narration: offline template (default) + optional Claude API path.
+"""Report narration: builds a plain-language markdown report from the
+findings, stats, and skip list.
 
-The template narrator always works — no network, no key, no cost — and is the
-demo path. If ANTHROPIC_API_KEY is set, the LLM path (claude-sonnet-4-6,
-temperature 0) rephrases the report; any failure falls back to the template.
-The narrator may rephrase finding text but never invents numbers: the LLM is
-given only the findings/stats JSON and instructed to quote values verbatim.
+Works fully offline by default (template). If GEMINI_API_KEY is set, the report
+is rephrased into fluent prose by Google Gemini's free API; any failure falls
+back to the offline template. The model may reword text but is instructed never
+to invent or alter a number.
+
+  Set your key:   set GEMINI_API_KEY=your-key           (Windows)
+  Optional model: set GEMINI_MODEL=gemini-2.0-flash     (default)
 """
 from __future__ import annotations
 
@@ -17,19 +20,52 @@ log = logging.getLogger(__name__)
 
 SEVERITY_HEADINGS = [("alert", "Alerts"), ("notable", "Notable observations"),
                      ("info", "Context")]
-NARRATION_MODEL = "claude-sonnet-4-6"
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
 
 
 def narrate(profile: dict[str, Any], findings: list[dict], layers: list[dict],
             skips: list[dict], lens: str | None = None) -> tuple[str, str]:
-    """Returns (report_markdown, source). source: "claude" | "template"."""
+    """Returns (report_markdown, source). source: "gemini" | "template"."""
     template = build_template_report(profile, findings, layers, skips, lens)
-    if os.environ.get("ANTHROPIC_API_KEY"):
+    if os.environ.get("GEMINI_API_KEY"):
         try:
-            return _narrate_llm(template, lens), "claude"
+            return _narrate_gemini(template, lens), "gemini"
         except Exception:
-            log.exception("LLM narration failed; using template fallback")
+            log.exception("Gemini narration failed; using offline template")
     return template, "template"
+
+
+def _narrate_gemini(template_report: str, lens: str | None) -> str:
+    """Rephrase the template report via Google Gemini (free tier).
+
+    Dormant unless GEMINI_API_KEY is set; callers fall back on any exception.
+    """
+    import httpx
+
+    key = os.environ["GEMINI_API_KEY"]
+    lens_line = (f"Emphasise implications for the {lens} domain." if lens
+                 else "Keep the emphasis neutral across domains.")
+    prompt = (
+        "You rewrite an automated satellite-analysis report into fluent, plain "
+        "language for a non-expert reader. STRICT RULE: never invent, round, or "
+        "alter any number — quote every figure exactly as given; if a value is "
+        "not in the input, do not mention it. Keep the markdown section "
+        "structure. " + lens_line + "\n\n---\n\n" + template_report
+    )
+    url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
+           f"{GEMINI_MODEL}:generateContent")
+    resp = httpx.post(
+        url, params={"key": key},
+        json={"contents": [{"parts": [{"text": prompt}]}],
+              "generationConfig": {"temperature": 0}},
+        timeout=30.0,
+    )
+    resp.raise_for_status()
+    parts = resp.json()["candidates"][0]["content"]["parts"]
+    text = "".join(p.get("text", "") for p in parts)
+    if not text.strip():
+        raise ValueError("empty narration from Gemini")
+    return text
 
 
 def build_template_report(profile: dict[str, Any], findings: list[dict],
@@ -99,33 +135,3 @@ def build_template_report(profile: dict[str, Any], findings: list[dict],
     lines.append("*Automated report. Statistics are computed on valid "
                  "(cloud- and nodata-free) pixels only.*")
     return "\n".join(lines)
-
-
-def _narrate_llm(template_report: str, lens: str | None) -> str:
-    """Rephrase the template report via the Claude API (claude-sonnet-4-6).
-
-    Dormant unless ANTHROPIC_API_KEY is set; callers fall back on exception.
-    """
-    import anthropic
-
-    client = anthropic.Anthropic(max_retries=1, timeout=30.0)
-    lens_line = (f"Emphasise implications for the {lens} domain." if lens
-                 else "Keep the emphasis neutral across domains.")
-    response = client.messages.create(
-        model=NARRATION_MODEL,
-        max_tokens=1500,
-        temperature=0,
-        system=(
-            "You rewrite an automated satellite-analysis report into fluent "
-            "plain language for a non-expert reader. STRICT RULE: never invent, "
-            "round, or alter any number — quote every figure exactly as given; "
-            "if a value is not in the input, do not mention it. Keep the "
-            "markdown section structure. " + lens_line
-        ),
-        messages=[{"role": "user", "content": template_report}],
-    )
-    text = "".join(block.text for block in response.content
-                   if block.type == "text")
-    if not text.strip():
-        raise ValueError("empty narration from model")
-    return text

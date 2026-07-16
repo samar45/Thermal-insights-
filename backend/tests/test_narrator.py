@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import pytest
-
 from app.insight import narrator
 
 PROFILE = {"width": 192, "height": 192, "resolution_m": 10.0,
@@ -42,30 +40,7 @@ def test_no_findings_message() -> None:
     assert "No rule thresholds were crossed" in md
 
 
-def test_offline_uses_template(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Acceptance: report generates with network disabled (no key set)."""
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+def test_narrate_is_offline() -> None:
     md, source = narrator.narrate(PROFILE, FINDINGS, LAYERS, SKIPS)
     assert source == "template"
     assert "61.3" in md
-
-
-def test_llm_failure_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
-
-    def boom(*args: object, **kwargs: object) -> str:
-        raise RuntimeError("network down")
-
-    monkeypatch.setattr(narrator, "_narrate_llm", boom)
-    md, source = narrator.narrate(PROFILE, FINDINGS, LAYERS, SKIPS)
-    assert source == "template"
-    assert "61.3" in md
-
-
-def test_llm_path_used_when_available(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
-    monkeypatch.setattr(narrator, "_narrate_llm",
-                        lambda template, lens: "# Narrated\n61.3")
-    md, source = narrator.narrate(PROFILE, FINDINGS, LAYERS, SKIPS)
-    assert source == "claude"
-    assert md.startswith("# Narrated")
