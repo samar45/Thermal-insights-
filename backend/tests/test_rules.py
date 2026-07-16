@@ -18,7 +18,7 @@ def test_dense_vegetation_finding() -> None:
 
 def test_thermal_alert_over_45c() -> None:
     out = rules.generate(
-        {"thermal": {"max_temp_c": 61.3, "mean_temp_c": 24.0,
+        {"thermal": {"max_temp_c": 61.3, "mean_temp_c": 24.0, "p95_temp_c": 55.0,
                      "hotspot_threshold_c": 30.1, "hotspot_pct": 5.0}},
         {"cloud_pct": 0.0})
     assert out[0]["severity"] == "alert"
@@ -27,10 +27,10 @@ def test_thermal_alert_over_45c() -> None:
 
 def test_cloud_finding_and_severity_order() -> None:
     out = rules.generate(
-        {"thermal": {"max_temp_c": 61.3, "mean_temp_c": 24.0,
+        {"thermal": {"max_temp_c": 61.3, "mean_temp_c": 24.0, "p95_temp_c": 55.0,
                      "hotspot_threshold_c": 30.1, "hotspot_pct": 5.0},
          "indices": {"ndvi_mean": 0.5, "dense_veg_pct": 30.0,
-                     "sparse_veg_pct": 5.0}},
+                     "sparse_veg_pct": 5.0}},  # noqa
         {"cloud_pct": 45.0})
     severities = [f["severity"] for f in out]
     assert severities == sorted(severities, key=lambda s: rules.SEVERITY_RANK[s])

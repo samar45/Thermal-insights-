@@ -13,60 +13,34 @@ const LAYER_INFO = {
     'Natural colours — no special meaning.'],
   'NDVI': ['Vegetation health', 'Measures how healthy and dense the plants are.',
     'Dark green = dense healthy vegetation, yellow = sparse or stressed, orange–red = bare soil. Scale −1 to +1.'],
-  'EVI': ['Vegetation (enhanced)', 'Plant-health measure that stays reliable in very dense canopy.',
-    'Pale to dark green = increasing vegetation density.'],
-  'NDWI': ['Water / moisture index', 'Highlights surface water and wet ground.',
-    'Green/teal = wetter surfaces and likely water, brown = dry land. Positive values = water.'],
-  'MNDWI': ['Water index (improved)', 'Sharper water detection using shortwave infrared.',
-    'Green/teal = water, brown = land. Positive values are water.'],
-  'NDBI': ['Built-up areas', 'Highlights buildings, roads and hard surfaces.',
-    'Warm orange = built-up / impervious surfaces, purple = vegetation and soil.'],
-  'NBR': ['Burn indicator', 'Sensitive to burned and very dry ground.',
-    'Green = healthy vegetation, yellow–red = low values (burned or very dry).'],
-  'Surface water': ['Water bodies', 'Automatically detected lakes, rivers and ponds.',
-    'Solid blue = detected water, transparent = land.'],
-  'Surface temperature (°C)': ['Surface temperature', 'How hot the ground surface is, in °C.',
+  'MNDWI': ['Water & moisture', 'Highlights surface water and wet ground.',
+    'Blue/green = water and wet surfaces, brown = dry land. Positive values are water.'],
+  'NDWI': ['Water & moisture', 'Highlights surface water and wet ground.',
+    'Blue/green = water and wet surfaces, brown = dry land. Positive values are water.'],
+  'Surface temperature (°C)': ['Surface temperature', 'How hot the ground surface is, in real °C.',
     'Blue = coolest, green & yellow = warm, red = hottest.'],
-  'Thermal hotspots': ['Heat hotspots', 'The hottest 5% of the scene — fires or industrial heat.',
+  'Thermal hotspots': ['Heat hotspots', 'The hottest 5% of the scene — industrial heat, fires or hard urban surfaces.',
     'Red = the hottest 5% of the scene, transparent = everything else.'],
-  'Land cover (k-means)': ['Land cover map', 'The scene sorted into surface types, auto-labelled.',
-    'Each colour is one surface type — read the labels in the legend below.'],
-  'Anomaly score': ['Unusual areas (heatmap)', 'Shows which patches look different from the rest.',
-    'Dark purple = normal, bright yellow = increasingly unusual.'],
-  'Anomalous blocks': ['Flagged unusual areas', 'Patches that stand out statistically.',
-    'Red = flagged unusual patch, transparent = normal.'],
-  'RX anomaly (pixel)': ['Unusual pixels', 'Fine-grained detector for small odd objects.',
-    'Dark = normal, bright orange/yellow = spectrally unusual pixels.'],
   'NDVI change (after − before)': ['Vegetation change', 'What happened to plants between your two dates.',
     'Red = vegetation lost, white = little change, blue = vegetation gained.'],
   'Changed areas': ['What changed', 'Only the areas that changed significantly.',
     'Red = loss, blue = gain, transparent = unchanged.'],
   'Change magnitude (CVA)': ['Change intensity', 'How strongly each spot changed overall.',
     'Dark = little change, bright yellow = strong change.'],
-  'dNBR (burn ratio change)': ['Burn change', 'Where burn signals increased between the two dates.',
-    'Red = increased burn signal, green = regrowth / greening.'],
-  'Burn severity': ['Burn severity', 'Detected burn scars, classed by severity.',
-    'Yellow = low, orange = moderate, dark red = high severity, transparent = unburned.'],
 }
+
+const HERO_LAYERS = ['Surface temperature (°C)', 'Thermal hotspots']
 
 const BUSY_MSGS = [
   'Reading the image bands…', 'Checking which analyses this image supports…',
-  'Measuring vegetation, water and heat…', 'Scanning for unusual areas…',
+  'Converting the thermal band to °C…', 'Measuring vegetation and water…',
   'Comparing your two dates…', 'Writing your report…',
 ]
 
 const SAMPLES = [
-  { label: 'Farmland', sub: 'Sentinel-2 · real', value: 'real_s2_agri.tif' },
+  { label: 'City heat', sub: 'Landsat 9 · thermal', value: 'landsat_thermal_real.tif' },
+  { label: 'Farmland', sub: 'Sentinel-2 · optical', value: 'real_s2_agri.tif' },
   { label: 'Before / after', sub: 'change detection', value: 'real_s2_agri.tif,real_s2_agri_later.tif' },
-  { label: 'Synthetic scene', sub: 'quick test', value: 's2_agri.tif' },
-  { label: 'Thermal', sub: 'Landsat-style', value: 'landsat_thermal.tif' },
-]
-
-const LENSES = [
-  { v: '', label: 'All', hint: 'Balanced across every use.' },
-  { v: 'agriculture', label: 'Farming', hint: 'Crop & vegetation findings first.' },
-  { v: 'environment', label: 'Environment', hint: 'Water, heat, flood & burn first.' },
-  { v: 'security', label: 'Security', hint: 'Anomalies & activity first.' },
 ]
 
 function IconInfo() {
@@ -128,11 +102,7 @@ function Legend({ legend }) {
       </div>
     )
   }
-  return (
-    <div className="legend">
-      <span className="grad" /> {legend.vmin} … {legend.vmax}
-    </div>
-  )
+  return <div className="legend"><span className="grad" /> {legend.vmin} … {legend.vmax}</div>
 }
 
 function Lightbox({ layer, base, onClose }) {
@@ -172,9 +142,30 @@ function Lightbox({ layer, base, onClose }) {
   )
 }
 
+function MapCard({ layer, onOpen }) {
+  const [title, blurb, colors] = LAYER_INFO[layer.name] || [layer.name, '', '']
+  return (
+    <figure onClick={() => onOpen(layer)}>
+      <div className="thumb"><img src={`${API_BASE}${layer.png_path}`} alt={title} loading="lazy" /></div>
+      <figcaption>
+        <div className="cap-head"><b>{title}</b>{colors && <Info text={`Colours — ${colors}`} />}</div>
+        <span>{blurb}</span>
+      </figcaption>
+    </figure>
+  )
+}
+
+function Tile({ label, value, unit, accent }) {
+  return (
+    <div className={accent ? 'tile accent' : 'tile'}>
+      <div className="tval">{value}<em>{unit}</em></div>
+      <div className="tlab">{label}</div>
+    </div>
+  )
+}
+
 export default function App() {
   const [files, setFiles] = useState([])
-  const [lens, setLens] = useState('')
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
   const [busyMsg, setBusyMsg] = useState(BUSY_MSGS[0])
@@ -195,7 +186,6 @@ export default function App() {
       const form = new FormData()
       if (sampleValue) form.append('sample', sampleValue)
       else for (const f of fileList) form.append('files', f)
-      if (lens) form.append('lens', lens)
       const resp = await fetch(`${API_BASE}/analyze`, { method: 'POST', body: form })
       if (!resp.ok) throw new Error(await resp.text())
       setResult(await resp.json())
@@ -208,7 +198,11 @@ export default function App() {
   }
 
   const base = result?.layers.find(l => l.name === 'True colour')
+  const temp = result?.layers.find(l => l.name === 'Surface temperature (°C)')
+  const hot = result?.layers.find(l => l.name === 'Thermal hotspots')
+  const ts = temp?.stats || {}
   const alerts = result?.findings.filter(f => f.severity === 'alert').length || 0
+  const galleryLayers = result?.layers.filter(l => !HERO_LAYERS.includes(l.name)) || []
 
   return (
     <div className="app">
@@ -220,8 +214,8 @@ export default function App() {
             <circle cx="12" cy="12" r="2.4" fill="currentColor" />
           </svg>
           <div>
-            <div className="name">Satellite Insight</div>
-            <div className="sub">Automated Earth-observation analysis</div>
+            <div className="name">Thermal Insight</div>
+            <div className="sub">Satellite temperature & land analysis</div>
           </div>
         </div>
         <span className="pill-tag">Proof of concept</span>
@@ -229,10 +223,11 @@ export default function App() {
 
       <main>
         <section className="hero">
-          <h1>Turn a satellite image into decisions.</h1>
-          <p>Upload one image, or a before/after pair. We detect which bands it
-            carries, run every analysis it supports, and return maps,
-            measurements and a plain-language report — no GIS expertise needed.</p>
+          <h1>Read the heat in any satellite scene.</h1>
+          <p>Upload a thermal or optical satellite image. We convert the thermal
+            band to real surface temperature, map vegetation and water, detect
+            change between two dates, and write a plain-language report — no GIS
+            skills needed.</p>
         </section>
 
         <section className="panel">
@@ -247,22 +242,8 @@ export default function App() {
               <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
             </svg>
             {files.length === 0
-              ? <><b>Drop an image here</b><span>or click to browse · GeoTIFF, JPG or PNG · pick two for change detection</span></>
+              ? <><b>Drop an image here</b><span>or click to browse · raw GeoTIFF works best · pick two for change detection</span></>
               : <><b>{files.map(f => f.name).join('  +  ')}</b><span>click to change</span></>}
-          </div>
-
-          <div className="lens">
-            <div className="lens-head">
-              <span className="label">Focus</span>
-              <Info text="All analyses always run. The focus only re-orders the report so your priority appears first — it does not change what is measured." />
-            </div>
-            <div className="segmented">
-              {LENSES.map(l => (
-                <button key={l.v} className={lens === l.v ? 'seg on' : 'seg'}
-                  onClick={() => setLens(l.v)} title={l.hint}>{l.label}</button>
-              ))}
-            </div>
-            <span className="lens-hint">{LENSES.find(l => l.v === lens)?.hint}</span>
           </div>
 
           <div className="actions">
@@ -278,28 +259,55 @@ export default function App() {
               ))}
             </div>
           </div>
+          <p className="note">Thermal temperatures need a <b>raw thermal GeoTIFF</b> (e.g. Landsat
+            ST_B10). A rendered colour picture of a heat map has no temperature data to read.</p>
         </section>
 
         {busy && <section className="panel busy"><span className="spin" />{busyMsg}</section>}
         {error && <section className="panel error">{error}</section>}
 
+        {temp && (
+          <section className="panel hero-thermal">
+            <div className="panel-head">
+              <h2>Land surface temperature</h2>
+              <Info text="Real ground temperature, derived from the thermal infrared band and shown in °C. Already atmospherically corrected in the source data." />
+            </div>
+            <div className="tiles">
+              <Tile label="Peak" value={ts.max_temp_c} unit="°C" accent />
+              <Tile label="Mean" value={ts.mean_temp_c} unit="°C" />
+              <Tile label="95th percentile" value={ts.p95_temp_c} unit="°C" />
+              <Tile label="Coolest" value={ts.min_temp_c} unit="°C" />
+              {ts.uhi_signal_c != null &&
+                <Tile label="Urban heat island" value={`+${ts.uhi_signal_c}`} unit="°C" accent />}
+            </div>
+            <div className="thermal-maps">
+              <figure onClick={() => setSelected(temp)}>
+                <img src={`${API_BASE}${temp.png_path}`} alt="surface temperature" />
+                <figcaption>Temperature — blue cool, red hot · click to enlarge</figcaption>
+              </figure>
+              {hot && (
+                <figure onClick={() => setSelected(hot)}>
+                  <img src={`${API_BASE}${hot.png_path}`} alt="heat hotspots" />
+                  <figcaption>Hottest 5% of the scene · click to enlarge</figcaption>
+                </figure>
+              )}
+            </div>
+          </section>
+        )}
+
         {result && (
           <>
             <section className="panel">
               <div className="panel-head">
-                <h2>{alerts > 0 ? `${alerts} alert${alerts > 1 ? 's' : ''} to review` : 'Analysis complete'}</h2>
+                <h2>{alerts > 0 ? `${alerts} alert${alerts > 1 ? 's' : ''} to review` : 'Findings'}</h2>
                 <Info text="Alert = needs attention · Notable = worth a look · Context = background. Every figure comes straight from the measurements — nothing is invented." />
-                <button className="ghost" onClick={() => download(result.report_markdown)}>
-                  Download report
-                </button>
+                <button className="ghost" onClick={() => download(result.report_markdown)}>Download report</button>
               </div>
               <div className="findings">
                 {result.findings.length === 0 && <p className="muted">Nothing unusual detected in this scene.</p>}
                 {result.findings.map((f, i) => (
                   <div className="finding" key={i}>
-                    <span className="sev" style={{ '--c': SEVERITY[f.severity].color }}>
-                      {SEVERITY[f.severity].label}
-                    </span>
+                    <span className="sev" style={{ '--c': SEVERITY[f.severity].color }}>{SEVERITY[f.severity].label}</span>
                     <p>{f.text}</p>
                   </div>
                 ))}
@@ -310,41 +318,23 @@ export default function App() {
               </details>
             </section>
 
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Maps</h2>
-                <span className="hint">Click any map to enlarge, compare and download.</span>
-              </div>
-              <div className="gallery">
-                {result.layers.map(layer => {
-                  const [title, blurb, colors] = LAYER_INFO[layer.name] || [layer.name, '', '']
-                  return (
-                    <figure key={layer.name} onClick={() => setSelected(layer)}>
-                      <div className="thumb">
-                        <img src={`${API_BASE}${layer.png_path}`} alt={title} loading="lazy" />
-                      </div>
-                      <figcaption>
-                        <div className="cap-head">
-                          <b>{title}</b>
-                          {colors && <Info text={`Colours — ${colors}`} />}
-                        </div>
-                        <span>{blurb}</span>
-                      </figcaption>
-                    </figure>
-                  )
-                })}
-              </div>
-            </section>
+            {galleryLayers.length > 0 && (
+              <section className="panel">
+                <div className="panel-head">
+                  <h2>Maps</h2>
+                  <span className="hint">Click any map to enlarge, compare and download.</span>
+                </div>
+                <div className="gallery">
+                  {galleryLayers.map(l => <MapCard key={l.name} layer={l} onOpen={setSelected} />)}
+                </div>
+              </section>
+            )}
 
             {result.skips.length > 0 && (
               <section className="panel subtle">
                 <details>
                   <summary>{result.skips.length} analyses didn’t apply to this image</summary>
-                  <ul>
-                    {result.skips.map(s => (
-                      <li key={s.analyzer}><b>{s.analyzer}</b> — {s.skipped_because}</li>
-                    ))}
-                  </ul>
+                  <ul>{result.skips.map(s => <li key={s.analyzer}><b>{s.analyzer}</b> — {s.skipped_because}</li>)}</ul>
                 </details>
                 <details>
                   <summary>Technical details</summary>

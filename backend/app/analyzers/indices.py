@@ -46,14 +46,13 @@ def evi(nir: np.ndarray, red: np.ndarray, blue: np.ndarray) -> np.ndarray:
     return out
 
 
-# name -> (band args, function, colormap, vmin, vmax)  — fixed documented ramps
+# Focused POC: vegetation + water only, each physically defined with a fixed
+# ramp. MNDWI (green+swir) is the better water index; NDWI is the fallback when
+# there is no shortwave-infrared band.
 SPECS: dict[str, tuple[list[str], "Callable[..., np.ndarray]", str, float, float]] = {
     "NDVI": (["nir", "red"], ndvi, "RdYlGn", -1.0, 1.0),
-    "NDWI": (["green", "nir"], ndwi, "BrBG", -1.0, 1.0),
     "MNDWI": (["green", "swir16"], mndwi, "BrBG", -1.0, 1.0),
-    "NDBI": (["swir16", "nir"], ndbi, "PuOr_r", -1.0, 1.0),
-    "NBR": (["nir", "swir22"], nbr, "RdYlGn", -1.0, 1.0),
-    "EVI": (["nir", "red", "blue"], evi, "YlGn", 0.0, 1.0),
+    "NDWI": (["green", "nir"], ndwi, "BrBG", -1.0, 1.0),
 }
 
 
@@ -67,6 +66,8 @@ def analyze(stack: np.ndarray, profile: dict) -> dict:
     for name, (needs, func, cmap, vmin, vmax) in SPECS.items():
         if not all(b in profile["bands"] for b in needs):
             continue
+        if name == "NDWI" and "MNDWI" in computed:
+            continue  # only one water index — MNDWI wins when SWIR is present
         arr = func(*[band(stack, profile, b) for b in needs])
         arr = arr.astype(np.float32)
         arr[~mask] = np.nan

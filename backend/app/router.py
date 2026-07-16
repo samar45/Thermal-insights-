@@ -11,8 +11,10 @@ import numpy as np
 log = logging.getLogger(__name__)
 
 # Analyzer modules are registered by name; each must expose REQUIRES and analyze().
-ANALYZER_MODULES = ["indices", "thermal", "water", "cluster", "anomaly",
-                    "burn", "change"]
+# Focused POC: three proven, physically-defined products only.
+# (cluster / anomaly / water / burn analyzers stay in the tree but are not run —
+# they produced noisy or unlabelled output on arbitrary imagery.)
+ANALYZER_MODULES = ["indices", "thermal", "change"]
 
 
 def _unmet(requires: dict, profile: dict) -> str | None:

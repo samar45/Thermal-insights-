@@ -69,7 +69,8 @@ def test_analyze_on_agri_fixture(s2_agri: Path, tmp_path: Path) -> None:
     result = indices.analyze(stack, profile)
 
     names = [layer["name"] for layer in result["layers"]]
-    assert {"NDVI", "NDWI", "MNDWI", "NDBI", "NBR", "EVI"} <= set(names)
+    # focused POC: vegetation + one water index (MNDWI wins over NDWI here)
+    assert set(names) == {"NDVI", "MNDWI"}
     for layer in result["layers"]:
         assert (tmp_path / layer["png_path"]).exists()
         assert (tmp_path / layer["geotiff_path"]).exists()

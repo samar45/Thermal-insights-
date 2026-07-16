@@ -79,22 +79,28 @@ def generate(findings_inputs: dict[str, dict], profile: dict[str, Any],
 
     th = findings_inputs.get("thermal", {})
     if "max_temp_c" in th:
-        n = {k: th[k] for k in ("max_temp_c", "mean_temp_c",
-                                "hotspot_threshold_c", "hotspot_pct")}
+        n = dict(th)
         if th["max_temp_c"] >= 45:
             findings.append(_f(
                 "alert", ["environment", "security"],
-                f"Peak surface temperature reaches {n['max_temp_c']} °C "
-                f"(scene mean {n['mean_temp_c']} °C) — the hottest "
-                f"{n['hotspot_pct']}% of pixels exceed "
-                f"{n['hotspot_threshold_c']} °C; possible fire, flaring or "
-                "industrial heat source.", n))
+                f"Peak land-surface temperature reaches {n['max_temp_c']} °C "
+                f"(scene mean {n['mean_temp_c']} °C, 95th-percentile "
+                f"{n['p95_temp_c']} °C). The hottest {n['hotspot_pct']}% of "
+                f"pixels exceed {n['hotspot_threshold_c']} °C.", n))
         elif th["max_temp_c"] - th["mean_temp_c"] >= 10:
             findings.append(_f(
                 "notable", ["security", "environment"],
                 f"Localised thermal hotspots: hottest pixels reach "
                 f"{n['max_temp_c']} °C against a scene mean of "
                 f"{n['mean_temp_c']} °C.", n))
+        if "uhi_signal_c" in th and th["uhi_signal_c"] >= 2:
+            findings.append(_f(
+                "notable", ["environment"],
+                f"Urban heat island: built-up and bare ground averages "
+                f"{th['uhi_signal_c']} °C hotter than vegetated ground "
+                f"({th['urban_mean_c']} °C vs {th['vegetation_mean_c']} °C).",
+                {k: th[k] for k in ("uhi_signal_c", "urban_mean_c",
+                                    "vegetation_mean_c")}))
 
     bu = findings_inputs.get("burn", {})
     if bu.get("burned_pct", 0) >= 0.5:
