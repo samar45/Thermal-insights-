@@ -15,6 +15,8 @@ const LAYER_INFO = {
     'Dark green = dense healthy vegetation, yellow = sparse or stressed, orange–red = bare soil. Scale −1 to +1.'],
   'MNDWI': ['Water & moisture', 'Highlights surface water and wet ground.',
     'Blue/green = water and wet surfaces, brown = dry land. Positive values are water.'],
+  'Vegetation (visible)': ['Vegetation (visible light)', 'Greenness estimated from ordinary red/green/blue when there is no infrared band.',
+    'Green = more vegetation, red = bare or non-vegetated. Approximate — not a true NDVI.'],
   'NDWI': ['Water & moisture', 'Highlights surface water and wet ground.',
     'Blue/green = water and wet surfaces, brown = dry land. Positive values are water.'],
   'Surface temperature (°C)': ['Surface temperature', 'How hot the ground surface is, in real °C.',
@@ -38,7 +40,8 @@ const BUSY_MSGS = [
 ]
 
 const SAMPLES = [
-  { label: 'City heat', sub: 'Landsat 9 · thermal', value: 'landsat_thermal_real.tif' },
+  { label: 'City heat', sub: 'Delhi · thermal', value: 'landsat_thermal_real.tif' },
+  { label: 'Coastal city', sub: 'Mumbai · thermal', value: 'landsat_thermal_mumbai.tif' },
   { label: 'Farmland', sub: 'Sentinel-2 · optical', value: 'real_s2_agri.tif' },
   { label: 'Before / after', sub: 'change detection', value: 'real_s2_agri.tif,real_s2_agri_later.tif' },
 ]
@@ -304,7 +307,14 @@ export default function App() {
                 <button className="ghost" onClick={() => download(result.report_markdown)}>Download report</button>
               </div>
               <div className="findings">
-                {result.findings.length === 0 && <p className="muted">Nothing unusual detected in this scene.</p>}
+                {result.findings.length === 0 && (
+                  result.layers.length <= 1
+                    ? <p className="muted">This looks like an ordinary photo (visible colours only).
+                        Full analysis — vegetation, water, temperature — needs a satellite image
+                        with infrared or thermal bands. Try a demo above, or upload a GeoTIFF from
+                        Sentinel-2 or Landsat.</p>
+                    : <p className="muted">No thresholds were crossed — the scene looks unremarkable.</p>
+                )}
                 {result.findings.map((f, i) => (
                   <div className="finding" key={i}>
                     <span className="sev" style={{ '--c': SEVERITY[f.severity].color }}>{SEVERITY[f.severity].label}</span>

@@ -1,7 +1,10 @@
-"""Spectral indices analyzer: NDVI, NDWI/MNDWI, NDBI, NBR, EVI.
+"""Spectral indices analyzer: NDVI, water, and a visible-light fallback.
 
-Computes every index the available bands support; NDVI (red+nir) is the
-entry requirement. All math in float32 on nodata/cloud-masked data.
+Computes every index the available bands support. With infrared (NIR) present
+we use NDVI for vegetation and MNDWI/NDWI for water. With only red/green/blue
+(an ordinary photo or RGB drone frame) we fall back to VARI, a visible-band
+greenness estimate — less accurate than NDVI but it means plain images still
+produce a result. All math in float32 on nodata/cloud-masked data.
 """
 from __future__ import annotations
 
@@ -12,7 +15,9 @@ import numpy as np
 from app.common import array_stats, band, safe_ratio, valid_mask
 from app.render import colormap_png, gradient_legend, save_geotiff
 
-REQUIRES = {"bands": ["red", "nir"], "pair": False, "max_resolution_m": None}
+# No hard band requirement: each index self-gates below, so the analyzer runs
+# for both multispectral and plain RGB imagery.
+REQUIRES = {"bands": [], "pair": False, "max_resolution_m": None}
 
 
 def ndvi(nir: np.ndarray, red: np.ndarray) -> np.ndarray:
@@ -35,6 +40,11 @@ def nbr(nir: np.ndarray, swir22: np.ndarray) -> np.ndarray:
     return safe_ratio(nir - swir22, nir + swir22)
 
 
+def vari(green: np.ndarray, red: np.ndarray, blue: np.ndarray) -> np.ndarray:
+    """Visible Atmospherically Resistant Index — vegetation from RGB only."""
+    return safe_ratio(green - red, green + red - blue)
+
+
 def evi(nir: np.ndarray, red: np.ndarray, blue: np.ndarray) -> np.ndarray:
     """EVI needs 0-1 reflectance; DN-scaled inputs (S2 L2A 0-10000) are rescaled."""
     if not np.isfinite(red).any():
@@ -53,6 +63,7 @@ SPECS: dict[str, tuple[list[str], "Callable[..., np.ndarray]", str, float, float
     "NDVI": (["nir", "red"], ndvi, "RdYlGn", -1.0, 1.0),
     "MNDWI": (["green", "swir16"], mndwi, "BrBG", -1.0, 1.0),
     "NDWI": (["green", "nir"], ndwi, "BrBG", -1.0, 1.0),
+    "Vegetation (visible)": (["green", "red", "blue"], vari, "RdYlGn", -0.4, 0.4),
 }
 
 
@@ -68,13 +79,16 @@ def analyze(stack: np.ndarray, profile: dict) -> dict:
             continue
         if name == "NDWI" and "MNDWI" in computed:
             continue  # only one water index — MNDWI wins when SWIR is present
+        if name == "Vegetation (visible)" and "NDVI" in computed:
+            continue  # infrared NDVI is better; only fall back to VARI without it
         arr = func(*[band(stack, profile, b) for b in needs])
         arr = arr.astype(np.float32)
         arr[~mask] = np.nan
         computed[name] = arr
 
-        png = out_dir / f"{name.lower()}.png"
-        tif = out_dir / f"{name.lower()}.tif"
+        slug = name.split()[0].lower()
+        png = out_dir / f"{slug}.png"
+        tif = out_dir / f"{slug}.tif"
         colormap_png(arr, png, cmap, vmin, vmax)
         save_geotiff(arr, profile, tif)
         stats[name] = array_stats(arr)
@@ -86,6 +100,9 @@ def analyze(stack: np.ndarray, profile: dict) -> dict:
             "stats": stats[name],
         })
 
+    if not layers:
+        raise ValueError("no index computable from these bands "
+                         "(need red+nir, or plain red/green/blue)")
     findings_input = _aggregate(computed)
     return {"layers": layers, "stats": stats, "findings_input": findings_input}
 
@@ -106,10 +123,10 @@ def _aggregate(computed: dict[str, np.ndarray]) -> dict:
         n = int(valid.sum())
         thr = 0.0 if "MNDWI" in computed else 0.15
         out["water_pct"] = round(float((water[valid] > thr).sum()) / n * 100, 1)
-    nb = computed.get("NDBI")
-    if nb is not None and nd is not None:
-        valid = np.isfinite(nb) & np.isfinite(nd)
-        if valid.any():
-            built = (nb > 0) & (nd < 0.2) & valid
-            out["built_pct"] = round(float(built.sum()) / int(valid.sum()) * 100, 1)
+    va = computed.get("Vegetation (visible)")
+    if nd is None and va is not None and np.isfinite(va).any():
+        valid = np.isfinite(va)
+        n = int(valid.sum())
+        out["vari_mean"] = round(float(np.nanmean(va)), 3)
+        out["visible_green_pct"] = round(float((va[valid] > 0.05).sum()) / n * 100, 1)
     return out

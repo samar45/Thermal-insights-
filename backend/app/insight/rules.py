@@ -44,6 +44,14 @@ def generate(findings_inputs: dict[str, dict], profile: dict[str, Any],
                 f"Very little dense vegetation is present "
                 f"({n['dense_veg_pct']}% above NDVI 0.6; mean NDVI "
                 f"{n['ndvi_mean']}).", n))
+    if "visible_green_pct" in idx:  # RGB-only image (no infrared)
+        n = {"visible_green_pct": idx["visible_green_pct"],
+             "vari_mean": idx["vari_mean"]}
+        findings.append(_f(
+            "info", ["agriculture", "environment"],
+            f"Estimated green vegetation cover is {n['visible_green_pct']}% "
+            "(from visible colours only — this image has no infrared band, so "
+            "this is an approximation, not a true NDVI measurement).", n))
     if idx.get("sparse_veg_pct", 0) >= 60 and idx.get("dense_veg_pct", 0) >= 5:
         findings.append(_f(
             "notable", ["agriculture"],

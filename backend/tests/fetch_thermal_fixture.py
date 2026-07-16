@@ -30,10 +30,14 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 STAC = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 SIGN = "https://planetarycomputer.microsoft.com/api/sas/v1/sign"
 
-# Delhi: large urban core, Yamuna river, farmland fringe -> strong heat contrast.
-LON, LAT = 77.10, 28.62
 CROP_PX = 512               # 512 x 512 @ 30 m = ~15 km square
 DATERANGE = "2024-04-15T00:00:00Z/2024-06-05T23:59:59Z"   # pre-monsoon, clear
+
+# name -> (lon, lat, output filename). Each is a distinct thermal story.
+CITIES = {
+    "delhi": (77.10, 28.62, "landsat_thermal_real.tif"),    # river + farmland fringe
+    "mumbai": (72.87, 19.10, "landsat_thermal_mumbai.tif"),  # coastal, sea vs dense city
+}
 
 # MPC asset key -> (band description we embed, is_thermal)
 ASSETS = [
@@ -48,10 +52,10 @@ def _get_json(url: str) -> dict:
         return json.loads(r.read())
 
 
-def best_item() -> dict:
+def best_item(lon: float, lat: float) -> dict:
     body = {
         "collections": ["landsat-c2-l2"],
-        "intersects": {"type": "Point", "coordinates": [LON, LAT]},
+        "intersects": {"type": "Point", "coordinates": [lon, lat]},
         "datetime": DATERANGE,
         "query": {"eo:cloud_cover": {"lt": 8},
                   "platform": {"in": ["landsat-8", "landsat-9"]}},
@@ -72,19 +76,18 @@ def sign(href: str) -> str:
     return _get_json(f"{SIGN}?href={urllib.parse.quote(href, safe='')}")["href"]
 
 
-def main() -> None:
-    FIXTURES.mkdir(exist_ok=True)
-    item = best_item()
+def fetch(lon: float, lat: float, filename: str) -> None:
+    item = best_item(lon, lat)
     hrefs = {key: sign(item["assets"][key]["href"]) for key, _, _ in ASSETS}
 
     with rasterio.open(hrefs["red"]) as ref:
-        xs, ys = warp_transform("EPSG:4326", ref.crs, [LON], [LAT])
+        xs, ys = warp_transform("EPSG:4326", ref.crs, [lon], [lat])
         row, col = ref.index(xs[0], ys[0])
         win = Window(col - CROP_PX // 2, row - CROP_PX // 2, CROP_PX, CROP_PX)
         out_transform = window_transform(win, ref.transform)
         crs = ref.crs
 
-    out = FIXTURES / "landsat_thermal_real.tif"
+    out = FIXTURES / filename
     with rasterio.open(
         out, "w", driver="GTiff", height=CROP_PX, width=CROP_PX,
         count=len(ASSETS), dtype="uint16", crs=crs, transform=out_transform,
@@ -112,6 +115,16 @@ def main() -> None:
           f"cloud={item['properties']['eo:cloud_cover']:.1f}%")
     print(f"land surface temperature: {c.min():.1f} to {c.max():.1f} °C "
           f"(mean {c.mean():.1f})")
+
+
+def main() -> None:
+    import sys
+    FIXTURES.mkdir(exist_ok=True)
+    names = sys.argv[1:] or list(CITIES)
+    for name in names:
+        lon, lat, filename = CITIES[name]
+        print(f"[{name}] ...")
+        fetch(lon, lat, filename)
 
 
 if __name__ == "__main__":
