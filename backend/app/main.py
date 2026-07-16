@@ -10,9 +10,9 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app import ingest, render, router
+from app import fetch, ingest, render, router
 from app.insight import narrator, rules
-from app.schemas import AnalyzeResponse
+from app.schemas import AnalyzeResponse, FetchAnalyzeRequest
 
 RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
 RESULTS_DIR.mkdir(exist_ok=True)
@@ -71,6 +71,13 @@ async def analyze(
         raise HTTPException(status_code=422,
                             detail="upload 1 image or a before/after pair")
 
+    return _run_pipeline(saved, run_dir, run_id, mapping, lens)
+
+
+def _run_pipeline(saved: list[Path], run_dir: Path, run_id: str,
+                  mapping: dict | None, lens: str | None,
+                  source_scenes: list[dict] | None = None) -> AnalyzeResponse:
+    """Ingest saved input file(s), run analyzers, narrate, persist results."""
     try:
         stack, profile = ingest.load(saved[0], band_map=mapping)
         if len(saved) == 2:
@@ -108,11 +115,56 @@ async def analyze(
         findings=findings,
         report_markdown=report_md,
         narration_source=source,
+        source_scenes=source_scenes or [],
     )
     (run_dir / "results.json").write_text(response.model_dump_json(indent=2),
                                           encoding="utf-8")
     (run_dir / "report.md").write_text(report_md, encoding="utf-8")
     return response
+
+
+@app.get("/scenes")
+def scenes(product: str, bbox: str, start: str, end: str,
+           max_cloud: float = 40, limit: int = 12) -> dict:
+    """STAC scene search over a bbox ("min_lon,min_lat,max_lon,max_lat")."""
+    try:
+        box = [float(v) for v in bbox.split(",")]
+        found = fetch.search_scenes(product, box, start, end,
+                                    max_cloud=max_cloud, limit=limit)
+    except fetch.FetchError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"bad bbox: {exc}") from exc
+    return {"scenes": found}
+
+
+@app.post("/fetch-analyze", response_model=AnalyzeResponse)
+def fetch_analyze(req: FetchAnalyzeRequest) -> AnalyzeResponse:
+    """Fetch the drawn ROI from the selected scene(s), then analyze it."""
+    if req.lens and req.lens not in rules.LENSES:
+        raise HTTPException(status_code=422,
+                            detail=f"lens must be one of {rules.LENSES}")
+    run_id = uuid.uuid4().hex[:12]
+    run_dir = RESULTS_DIR / run_id
+    run_dir.mkdir(parents=True)
+
+    scene_ids = [req.scene_id] + ([req.scene_id_b] if req.scene_id_b else [])
+    saved: list[Path] = []
+    metas: list[dict] = []
+    try:
+        for i, sid in enumerate(scene_ids):
+            dest = run_dir / f"input_{i}.tif"
+            metas.append(fetch.fetch_roi(req.product, sid, req.bbox, dest))
+            saved.append(dest)
+    except fetch.FetchError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if len(saved) == 2 and metas[0]["datetime"] > metas[1]["datetime"]:
+        saved.reverse()          # change detection expects before, after
+        metas.reverse()
+
+    return _run_pipeline(saved, run_dir, run_id, mapping=None, lens=req.lens,
+                         source_scenes=metas)
 
 
 @app.get("/results/{run_id}", response_model=AnalyzeResponse)

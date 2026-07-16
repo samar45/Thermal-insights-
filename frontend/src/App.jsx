@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { API_BASE } from './api.js'
+import MapExplorer from './MapExplorer.jsx'
 
 const SEVERITY = {
   alert: { color: '#ef5f5f', label: 'Alert' },
@@ -37,6 +38,12 @@ const BUSY_MSGS = [
   'Reading the image bands…', 'Checking which analyses this image supports…',
   'Converting the thermal band to °C…', 'Measuring vegetation and water…',
   'Comparing your two dates…', 'Writing your report…',
+]
+
+const FETCH_MSGS = [
+  'Contacting the satellite archive…', 'Downloading just your selected area…',
+  'Reading the spectral bands…', 'Converting the thermal band to °C…',
+  'Measuring vegetation and water…', 'Writing your report…',
 ]
 
 const SAMPLES = [
@@ -169,8 +176,10 @@ function Tile({ label, value, unit, accent }) {
 
 export default function App() {
   const [files, setFiles] = useState([])
+  const [mode, setMode] = useState('map')
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [busyMsgs, setBusyMsgs] = useState(BUSY_MSGS)
   const [busyMsg, setBusyMsg] = useState(BUSY_MSGS[0])
   const [error, setError] = useState(null)
   const [selected, setSelected] = useState(null)
@@ -179,11 +188,13 @@ export default function App() {
   useEffect(() => {
     if (!busy) return
     let i = 0
-    const t = setInterval(() => setBusyMsg(BUSY_MSGS[++i % BUSY_MSGS.length]), 1800)
+    setBusyMsg(busyMsgs[0])
+    const t = setInterval(() => setBusyMsg(busyMsgs[++i % busyMsgs.length]), 2200)
     return () => clearInterval(t)
-  }, [busy])
+  }, [busy, busyMsgs])
 
   async function run(fileList, sampleValue) {
+    setBusyMsgs(BUSY_MSGS)
     setBusy(true); setError(null); setResult(null)
     try {
       const form = new FormData()
@@ -195,6 +206,25 @@ export default function App() {
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) {
       setError('We couldn’t analyse that image. ' + e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function runFetch(payload) {
+    setBusyMsgs(FETCH_MSGS)
+    setBusy(true); setError(null); setResult(null)
+    try {
+      const resp = await fetch(`${API_BASE}/fetch-analyze`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!resp.ok) throw new Error(await resp.text())
+      setResult(await resp.json())
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (e) {
+      setError('We couldn’t fetch or analyse that area. ' + e.message)
     } finally {
       setBusy(false)
     }
@@ -234,24 +264,43 @@ export default function App() {
         </section>
 
         <section className="panel">
-          <div className="dropzone"
-            onClick={() => inputRef.current.click()}
-            onDragOver={e => e.preventDefault()}
-            onDrop={e => { e.preventDefault(); setFiles([...e.dataTransfer.files]) }}>
-            <input ref={inputRef} type="file" multiple accept=".tif,.tiff,.jpg,.jpeg,.png" hidden
-              onChange={e => setFiles([...e.target.files])} />
-            <svg viewBox="0 0 24 24" width="30" height="30" className="up" aria-hidden="true">
-              <path d="M12 15V4m0 0l-4 4m4-4l4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
-            {files.length === 0
-              ? <><b>Drop an image here</b><span>or click to browse · raw GeoTIFF works best · pick two for change detection</span></>
-              : <><b>{files.map(f => f.name).join('  +  ')}</b><span>click to change</span></>}
+          <div className="tabs">
+            <button className={mode === 'map' ? 'tab active' : 'tab'}
+              onClick={() => setMode('map')}>Pick a place on the map</button>
+            <button className={mode === 'upload' ? 'tab active' : 'tab'}
+              onClick={() => setMode('upload')}>Upload your own image</button>
           </div>
 
-          <div className="actions">
-            <button className="primary" disabled={busy || files.length === 0}
-              onClick={() => run(files)}>Analyze image</button>
+          {mode === 'map' && <MapExplorer busy={busy} onRun={runFetch} />}
+
+          {mode === 'upload' && (
+            <>
+              <div className="dropzone"
+                onClick={() => inputRef.current.click()}
+                onDragOver={e => e.preventDefault()}
+                onDrop={e => { e.preventDefault(); setFiles([...e.dataTransfer.files]) }}>
+                <input ref={inputRef} type="file" multiple accept=".tif,.tiff,.jpg,.jpeg,.png" hidden
+                  onChange={e => setFiles([...e.target.files])} />
+                <svg viewBox="0 0 24 24" width="30" height="30" className="up" aria-hidden="true">
+                  <path d="M12 15V4m0 0l-4 4m4-4l4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+                {files.length === 0
+                  ? <><b>Drop an image here</b><span>or click to browse · raw GeoTIFF works best · pick two for change detection</span></>
+                  : <><b>{files.map(f => f.name).join('  +  ')}</b><span>click to change</span></>}
+              </div>
+
+              <div className="actions">
+                <button className="primary" disabled={busy || files.length === 0}
+                  onClick={() => run(files)}>Analyze image</button>
+              </div>
+              <p className="note">Thermal temperatures need a <b>raw thermal GeoTIFF</b> (e.g. Landsat
+                ST_B10). A rendered colour picture of a heat map has no temperature data to read.
+                No file handy? Use the map tab — it fetches the data for you.</p>
+            </>
+          )}
+
+          <div className="actions" style={{ marginTop: 14 }}>
             <div className="samples">
               <span className="label">Or try a demo</span>
               {SAMPLES.map(s => (
@@ -262,8 +311,6 @@ export default function App() {
               ))}
             </div>
           </div>
-          <p className="note">Thermal temperatures need a <b>raw thermal GeoTIFF</b> (e.g. Landsat
-            ST_B10). A rendered colour picture of a heat map has no temperature data to read.</p>
         </section>
 
         {busy && <section className="panel busy"><span className="spin" />{busyMsg}</section>}
@@ -306,6 +353,14 @@ export default function App() {
                 <Info text="Alert = needs attention · Notable = worth a look · Context = background. Every figure comes straight from the measurements — nothing is invented." />
                 <button className="ghost" onClick={() => download(result.report_markdown)}>Download report</button>
               </div>
+              {result.source_scenes?.length > 0 && (
+                <p className="note" style={{ margin: '0 0 14px', paddingTop: 0, borderTop: 'none' }}>
+                  {result.source_scenes.map(s => (
+                    <span key={s.id}>Scene <b>{s.id}</b> · {s.datetime?.slice(0, 10)} ·
+                      {' '}{s.cloud_cover}% cloud · {s.resolution_m} m/px<br /></span>
+                  ))}
+                </p>
+              )}
               <div className="findings">
                 {result.findings.length === 0 && (
                   result.layers.length <= 1

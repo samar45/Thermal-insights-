@@ -7,12 +7,20 @@ A web tool: upload a satellite image (or a before/after pair) → it detects whi
 bands the image has, runs the analyses that data supports, and returns maps +
 measurements + a plain-language report. **Thermal is the hero feature.**
 
-## The 3 features we actually ship (kept deliberately small)
+## The features we actually ship (kept deliberately small)
 1. **Thermal / Land Surface Temperature** — real °C, Peak/Mean/95th-percentile
    tiles, **Urban Heat Island** signal, hotspot map. (`analyzers/thermal.py`)
 2. **Vegetation + water** — NDVI + one water index (MNDWI/NDWI); plain JPG/RGB
    images fall back to **VARI** visible-light greenness. (`analyzers/indices.py`)
 3. **Before/after change** — ΔNDVI change map + % changed. (`analyzers/change.py`)
+4. **Pick-on-map data fetch** (added 2026-07-16) — Leaflet map with Nominatim
+   place search, drag-a-rectangle ROI, product presets (Heat map / Vegetation &
+   water / Change), STAC scene list with cloud %, then windowed COG reads fetch
+   ONLY the rectangle (few MB) and feed the normal pipeline. Free keyless
+   sources: Microsoft Planetary Computer (Landsat C2 L2 thermal) and Element 84
+   Earth Search (Sentinel-2 L2A). Backend `app/fetch.py` + routes
+   `GET /scenes`, `POST /fetch-analyze`; frontend `src/MapExplorer.jsx`.
+   Sample GeoTIFFs for manual upload live in `sample-data/` (see its README).
 
 Everything else (k-means land cover, IsolationForest/RX anomaly, water/burn
 analyzers, CVA) still exists in the code but is **not run** — the router list in
@@ -32,7 +40,11 @@ cd frontend && npm run dev            # http://localhost:5173
 ```
 IMPORTANT: the backend does NOT auto-reload — restart uvicorn after backend edits
 (or add `--reload`). Tests: `cd backend && ..\.venv\Scripts\python -m pytest -q`
-(56 tests, no network).
+(61 tests, no network — /scenes and /fetch-analyze are tested with monkeypatched
+fetchers; the live STAC path was verified manually end-to-end on 2026-07-16).
+`.claude/launch.json` also has `backend-verify`/`frontend-verify` configs on
+ports 8010/5273 (uses `frontend/.env.verify`) so a second instance can run
+alongside a dev pair on 8000/5173.
 
 ## Demos (one-click buttons, real imagery)
 - City heat — Delhi thermal (37–60 °C, UHI +3.1 °C)

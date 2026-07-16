@@ -35,3 +35,12 @@ class AnalyzeResponse(BaseModel):
     findings: list[Finding] = []
     report_markdown: str | None = None
     narration_source: str | None = None
+    source_scenes: list[dict[str, Any]] = []
+
+
+class FetchAnalyzeRequest(BaseModel):
+    product: Literal["thermal", "optical"]
+    bbox: list[float]           # [min_lon, min_lat, max_lon, max_lat]
+    scene_id: str
+    scene_id_b: str | None = None   # second scene => change detection pair
+    lens: str | None = None
