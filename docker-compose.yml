@@ -6,7 +6,7 @@ services:
     volumes:
       - ./backend/results:/app/results
     environment:
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
   frontend:
     build: ./frontend
     ports:
